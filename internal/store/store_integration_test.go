@@ -197,3 +197,38 @@ func TestRestoreOfATruncatedDumpFailsAndChangesNothing(t *testing.T) {
 		t.Fatalf("a failed restore changed the database: %q, %v", got, err)
 	}
 }
+
+// A nightly dump that fails must neither pass for a good one nor prune the
+// others: loop calls once as a condition, where the shell ignores set -e.
+func TestAFailedNightlyBackupKeepsTheGoodOnes(t *testing.T) {
+	ctx := context.Background()
+	c, _ := startPostgres(t)
+	_, here, _, _ := runtime.Caller(0)
+	script, err := os.ReadFile(filepath.Join(filepath.Dir(here), "..", "..", "deploy", "compose", "backup.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, body := range map[string]string{
+		"/backup.sh": string(script),
+		// A dump cut short, and a loop that ends at its first pause.
+		"/fake/pg_dump": "#!/bin/sh\necho partial > \"${2#--file=}\"\nexit 1\n",
+		"/fake/sleep":   "#!/bin/sh\nkill $PPID\n",
+	} {
+		if err := c.CopyToContainer(ctx, []byte(body), path, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out := run(t, c, nil, "sh", "-c", `
+		mkdir -p /b && touch -d '2020-01-01' /b/recon-20200101T030000Z.dump
+		h=$(date -u +%H)
+		PATH=/fake:$PATH BACKUP_DIR=/b PGDATABASE=recon BACKUP_HOUR=${h#0} sh /backup.sh loop 2>/dev/null
+		ls /b`)
+	if got := strings.Fields(out); len(got) != 1 || got[0] != "recon-20200101T030000Z.dump" {
+		t.Errorf("after a failed dump /b holds %v, want the good one alone", got)
+	}
+	// 08 and 09 are not octal numbers.
+	if code, out := exitCode(t, c, nil, "sh", "-c", `
+		PATH=/fake:$PATH BACKUP_DIR=/b PGDATABASE=recon BACKUP_HOUR=08 sh /backup.sh loop; [ $? -ge 128 ]`); code != 0 {
+		t.Errorf("BACKUP_HOUR=08 stopped the loop before its first pause: %s", out)
+	}
+}

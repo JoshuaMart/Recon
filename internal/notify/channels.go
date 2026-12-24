@@ -61,6 +61,10 @@ const discordLimit = 2000
 
 const fence = "```"
 
+// discordText is what a message keeps for its own text: a link leaving less
+// room than that, a saved search with a long query, is left out.
+const discordText = 300
+
 // Discord posts to a Discord webhook.
 type Discord struct{ URL string }
 
@@ -81,13 +85,18 @@ func (d Discord) Send(ctx context.Context, m Message) error {
 	}
 	// A fence inside would close the block early.
 	body := strings.ReplaceAll(b.String(), fence, "'''")
-	room := discordLimit - 2*len(fence) - 2 - len(m.Link) - 1
+	link := m.Link
+	room := discordLimit - 2*len(fence) - 2 - len(link) - 1
+	if room < discordText {
+		link = "The link is too long for Discord: open Recon."
+		room = discordLimit - 2*len(fence) - 2 - len(link) - 1
+	}
 	if r := []rune(body); len(r) > room {
 		body = string(r[:room-1]) + "…"
 	}
 	content := fence + "\n" + body + "\n" + fence
-	if m.Link != "" {
-		content += "\n" + m.Link
+	if link != "" {
+		content += "\n" + link
 	}
 	return post(ctx, d.URL, map[string]any{
 		"content":          content,

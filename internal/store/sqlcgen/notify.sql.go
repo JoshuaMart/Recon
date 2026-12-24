@@ -188,6 +188,16 @@ func (q *Queries) FailingComponents(ctx context.Context) ([]HealthState, error) 
 	return items, nil
 }
 
+const forgetComponents = `-- name: ForgetComponents :exec
+DELETE FROM health_state WHERE NOT (component = ANY($1::text[]))
+`
+
+// A component no longer configured is not checked: its last state would stay.
+func (q *Queries) ForgetComponents(ctx context.Context, checked []string) error {
+	_, err := q.db.Exec(ctx, forgetComponents, checked)
+	return err
+}
+
 const getHealthState = `-- name: GetHealthState :one
 SELECT component, failing_since, announced, detail FROM health_state WHERE component = $1
 `
@@ -330,7 +340,7 @@ func (q *Queries) NotificationSent(ctx context.Context, arg NotificationSentPara
 
 const openNotification = `-- name: OpenNotification :one
 SELECT id FROM notification
-WHERE group_key = $1 AND sent_at IS NULL AND due_at > $2::timestamptz
+WHERE group_key = $1 AND sent_at IS NULL AND attempts = 0 AND due_at > $2::timestamptz
 ORDER BY id DESC LIMIT 1 FOR UPDATE
 `
 
@@ -340,7 +350,8 @@ type OpenNotificationParams struct {
 }
 
 // An event joins the open notification of its group, or opens one due at the
-// end of its window. Locking the row keeps two events from opening two.
+// end of its window. Locking the row keeps two events from opening two. One
+// already tried is closed, even if it waits for a retry: a channel may have it.
 func (q *Queries) OpenNotification(ctx context.Context, arg OpenNotificationParams) (int64, error) {
 	row := q.db.QueryRow(ctx, openNotification, arg.GroupKey, arg.Now)
 	var id int64

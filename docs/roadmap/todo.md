@@ -20,8 +20,6 @@ They lose data, stop a loop, or write something false in the inventory.
 
 | Bug | Case | Where |
 |---|---|---|
-| A failed nightly backup passes for a good one ✓ | `pg_dump` fails in `loop`: the partial file is renamed `.dump`, old dumps are pruned, the day counts as done. After `BACKUP_RETENTION_DAYS` of failures, no good dump is left | `loop` in `backup.sh`: `if once` turns `set -e` off |
-| A long link crashes Recon ✓ | an alerting search with a long query: past about 1,990 characters of link, the Discord message is cut at a negative index. The process dies, and again at each restart, as the message is still due | `Discord.Send` in `internal/notify/channels.go` |
 | A paused program blocks verification for all | a verification waits in the queue, its program is paused or archived: the run is never claimed, and only one may be queued over all programs. The same for certificate candidates | `ClaimQueuedRun` in `runs.sql`, against `run_verification_active` and `run_candidate_active` |
 | A dead service comes back to life ✓ | its host died and took it along with clean counters. One failed render, and it is `active` again, for good if the host is archived meanwhile. A candidate service on a port without HTTP does the same when its host returns | `Verdict` in `internal/lifecycle/lifecycle.go`, `followHost` in `internal/ingest/ingest.go` |
 | A timeout is recorded as closed ports | a sweep where everything times out writes `port_closed`, then `port_opened` at the next one. A sweep limited by a CDN does it for every port but 80 and 443 | `recordChange` in `internal/ingest/ingest.go` |
@@ -38,7 +36,6 @@ They lose data, stop a loop, or write something false in the inventory.
 | Known names use up the CT ceiling | 40 renewals of known hosts in an hour, and a new name is held back | `admit` in `internal/ct/stream.go` |
 | A name keeps a scope that just changed | a certificate or a report arrives right after an exclusion: classified with the old rules, it stays in scope until the program is refreshed | `writeName` in `internal/ct/stream.go`, `Ingest` |
 | The certificate message links to an empty page | the link opens the services view, where nothing has the source `certstream` | `ctLane` in `internal/runs/scheduler.go`: needs `view=hosts` |
-| An event can be lost for one channel | Discord has the message, the webhook failed. A new match joins the message waiting for its retry, and Discord never gets it | `OpenNotification` in `notify.sql` |
 | Some queries answer 500 ✓ | `title:/a(?i:b)/` passes Go's check and PostgreSQL refuses it; `asn:4200000000` does not fit the column. A saved search with one never alerts | `text` and `number` in `internal/search/compile.go` |
 | Editing the note of an apex rule makes a new wildcard | its recon history is lost, the certificate feed is back on, and a recon is queued under `on_new` | `patchRule` in `internal/api/programs.go` |
 | A failed render reads as a change | the next success writes `render_changed`, even on a page that did not move | `Result` in `internal/render/ingest.go` |
@@ -46,7 +43,6 @@ They lose data, stop a loop, or write something false in the inventory.
 | Stale archiving is not atomic | a crash between the move and its changes loses the changes | `archiveStale` in `internal/runs/scheduler.go` |
 | A program paused during a run gets due dates back | the guard exists but every caller passes `true`. Harmless today: the due queries filter | `ProgramActive` of `inventory.Writer` |
 | CSV cells can be formulas | a target's title starting with `=` runs in the spreadsheet | `searchExport` in `internal/api/search.go` |
-| `BACKUP_HOUR=08` stops the backups ✓ | `08` and `09` read as bad octal numbers, and the service restarts in a loop | `hour` in `backup.sh` |
 
 ### Small
 
@@ -60,9 +56,6 @@ They lose data, stop a loop, or write something false in the inventory.
 | "Did you mean" does nothing for a mistake in `has:` | `errSuggest` in `routes/+page.svelte` |
 | A facet or a chip breaks a query with a top level `OR`, or a regular expression with a space | `web/src/lib/query.ts` works on text, not on the parsed query |
 | A double negation prints as `--cdn:*`, which does not parse | `Not.String` in `internal/search/parse.go` |
-| "2 names from certificates" counts services: one host on 80 and 443 makes two | `Compose` in `internal/notify` |
-| An alert edited during an evaluation can notify its whole result | `evaluate` in `internal/notify/evaluate.go` |
-| A component removed from the configuration while failing stays a problem forever | `FailingComponents` |
 | Two edits of a program at once, or an edit during a sync, lose one | `patchProgram` reads before its transaction |
 | The untracked list fails to display if one value has two types | `programs/[id]/+page.svelte`, keyed by value |
 | `last_seen` of `asset_current` moves on a scope change | `TouchAssetCurrent` |
@@ -91,12 +84,12 @@ They lose data, stop a loop, or write something false in the inventory.
 | Runs | a program paused with a run queued, repeated failures, a job whose ID could not be recorded, a `500` then a retry, the `Serve` client |
 | Certificates | reconnection, dropped matches, sessions. The check that an archived name is revived is vacuous: the ceiling had refused that name, so it is new when the test expects it back |
 | Rendering | the limit going back up, the 30 second pause, the priority order, the cap on screenshots |
-| Notifications | an alert restarted by an edit, the generic webhook, Discord's limit, giving up after 6 attempts |
+| Notifications | the generic webhook, giving up after 6 attempts |
 | Search | facets and exports in the hosts view, paging through the feed, ignored assets left out of the unseen ones |
 | API | that every private route refuses a request without a credential, the screenshot route, the switch per wildcard, paging over HTTP |
 | Interface | everything: `web/` has no test. First `query.ts`, whose `quote` copies the Go one |
 | Storage | a migration over existing rows, partitions across a month |
-| Deployment | the backup loop and its pruning, that both Compose files agree |
+| Deployment | the pruning of old dumps, that both Compose files agree |
 
 ## Cleanup
 
@@ -107,7 +100,7 @@ They lose data, stop a loop, or write something false in the inventory.
 | An index no query uses | `asset_current_suffix` |
 | Near duplicates | `enqueueVerification` and `enqueueCandidate`; `config.DeadOrigin` and `ingest.Signature`; the outcome constants of `ingest` and `lifecycle` |
 | Lists copied by hand from Go to the interface | see [Interface](../agents/interface.md#lists-kept-in-step-by-hand) |
-| Stale text | "Alerts are sent from phase 7 on" in `settings/+page.svelte`; the header of `compose.yaml` ("FastRecon is not a service here"); `RunJobs` in `internal/api/server.go`; `lifecycle.Cadences`; "any value can be overridden" in `config.example.yml`, false for lists |
+| Stale text | the header of `compose.yaml` ("FastRecon is not a service here"); `RunJobs` in `internal/api/server.go`; `lifecycle.Cadences`; "any value can be overridden" in `config.example.yml`, false for lists |
 | Undocumented variables | `FASTRECON_TIMEOUT`, `RECON_VERSION`, `FINGERPRINTER_PORT`, `CERTSTREAM_PORT`, `CHROME_IMAGE`, `FINGERPRINTER_IMAGE` in `.env.example`, whose `host.docker.internal` only works in the local stack |
 | Recorded but never shown | a run's job ID and runner: `runView` in `internal/api/runs.go` |
 | Production has no `make` target for backup, check and restore | `Makefile` |

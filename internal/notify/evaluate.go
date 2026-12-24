@@ -2,6 +2,7 @@ package notify
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/url"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/JoshuaMart/recon/internal/search"
@@ -96,6 +98,18 @@ func (e *Evaluator) evaluate(ctx context.Context, s sqlcgen.SavedSearch) error {
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	q := e.Q.WithTx(tx)
+	// Read again under its lock: edited since the list was read, it starts
+	// over, and this pass must neither use the old query nor mark it evaluated.
+	s, err = q.GetSavedSearch(ctx, s.ID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !s.Alert {
+		return nil
+	}
 
 	ids, err := search.Matches(ctx, tx, search.Request{Query: s.Query, View: s.View, Now: now})
 	if err != nil {

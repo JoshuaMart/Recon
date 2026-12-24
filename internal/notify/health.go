@@ -49,8 +49,15 @@ func (w *Watcher) Loop(ctx context.Context) {
 	}
 }
 
-// Pass runs every check once.
+// Pass runs every check once, and forgets the components no check names.
 func (w *Watcher) Pass(ctx context.Context) error {
+	checked := make([]string, 0, len(w.Checks))
+	for _, c := range w.Checks {
+		checked = append(checked, c.Component)
+	}
+	if err := w.Q.ForgetComponents(ctx, checked); err != nil {
+		return err
+	}
 	for _, c := range w.Checks {
 		ok, detail := c.Probe(ctx)
 		if err := w.record(ctx, c.Component, ok, detail); err != nil {

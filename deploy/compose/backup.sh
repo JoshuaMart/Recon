@@ -15,15 +15,24 @@ set -o pipefail
 
 dir=${BACKUP_DIR:-/backups}
 retention=${BACKUP_RETENTION_DAYS:-14}
-hour=$(printf '%02d' "${BACKUP_HOUR:-3}")
+# Without its leading zero: printf reads 08 as a bad octal number.
+hour=${BACKUP_HOUR:-3}
+hour=${hour#0}
+hour=$(printf '%02d' "${hour:-0}")
 scratch=recon_restore_check
 
+# Every step says its own failure: called as the condition of an if, as loop
+# does, the shell ignores set -e in here.
 once() {
 	mkdir -p "$dir"
 	file="$dir/recon-$(date -u +%Y%m%dT%H%M%SZ).dump"
 	# Written under a temporary name, so a dump cut short is never taken for a good one.
-	pg_dump --format=custom --file="$file.part" "$PGDATABASE"
-	mv "$file.part" "$file"
+	if ! pg_dump --format=custom --file="$file.part" "$PGDATABASE"; then
+		rm -f "$file.part"
+		echo "backup failed, the previous dumps are kept" >&2
+		return 1
+	fi
+	mv "$file.part" "$file" || return 1
 	find "$dir" -name 'recon-*.dump' -mtime +"$retention" -delete
 	echo "$file"
 }
