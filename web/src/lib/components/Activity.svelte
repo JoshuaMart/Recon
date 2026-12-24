@@ -122,10 +122,10 @@
 		<section aria-label="Renders">
 			<h3 class="label">Renders</h3>
 			{#if data.renders.state === 'disabled'}
-				<p class="muted small">No Fingerprinter configured.</p>
+				<p class="muted small">No browser configured.</p>
 			{:else}
 				<p class="small">
-					<span class="state {tone(data.renders.state)}"><span class="dot" aria-hidden="true"></span>{data.renders.state === 'ok' ? 'Fingerprinter up' : 'Fingerprinter unreachable'}</span>
+					<span class="state {tone(data.renders.state)}"><span class="dot" aria-hidden="true"></span>{data.renders.state === 'ok' ? 'Chrome up' : 'Chrome unreachable'}</span>
 					<span class="num">· {data.renders.in_flight ?? 0} in flight of {data.renders.limit ?? 0}</span>
 					<span class="num">· {count(queue)} due</span>
 					{#if queue && data.renders.queue}

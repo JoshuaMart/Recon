@@ -9,15 +9,20 @@ networks:
   # The database and what may reach it. No internet access.
   control:
     internal: true
-  # Recon's egress and its calls to the renderer, the CT feed and FastRecon.
+  # Recon's egress and its calls to the browsers' relay, the CT feed and FastRecon.
   scan:
-  # The browsers and the renderer driving them, nothing else: Chrome runs code a
-  # target wrote, and reaches neither recon nor the database.
+  # The browsers and their relay, nothing else: Chrome runs code a target wrote, and
+  # reaches neither recon nor the database.
   browser:
 
 volumes:
   pgdata:
   screenshots:
+
+secrets:
+  # Read by the build only: the deploy key of the Fingerprinter's private repository.
+  fingerprinter_key:
+    file: ${FINGERPRINTER_KEY_FILE:-../../var/fingerprinter.key}
 
 x-chrome: &chrome
   networks: [browser]
@@ -75,6 +80,7 @@ services:
       dockerfile: deploy/compose/Dockerfile
       args:
         VERSION: ${RECON_VERSION:-dev}
+      secrets: [fingerprinter_key]
     environment:
       RECON_API_KEY: ${RECON_API_KEY:?set RECON_API_KEY in .env}
       RECON_PUBLIC_URL: ${RECON_PUBLIC_URL:-http://localhost:8080}
@@ -88,7 +94,7 @@ services:
       RECON_FASTRECON__TIMEOUT: ${FASTRECON_TIMEOUT:-30m}
       # Off unless asked: on, every in-scope host of every active program is probed.
       RECON_VERIFICATION__ENABLED: ${VERIFICATION_ENABLED:-false}
-      RECON_RENDER__URL: http://fingerprinter:3001
+      RECON_RENDER__BROWSERS: http://cdp:9221,http://cdp:9222,http://cdp:9223
       # Unset: the stack's feed. Set empty: CT off.
       RECON_CT__URL: ${CT_URL-ws://certstream:8080/}
       # Where recon and verification run: serve, or scaleway with its job.
@@ -140,19 +146,18 @@ services:
   chrome-2: *chrome
   chrome-3: *chrome
 
-  fingerprinter:
+  # Recon's way to the browsers, one port for each: recon opens a connection to
+  # them, and on a network they share they could open one to recon. It looks a
+  # browser up at each connection, so one recreated is found again.
+  cdp:
     networks: [scan, browser]
-    image: ghcr.io/joshuamart/fingerprinter:latest
-    volumes:
-      - ./fingerprinter.yml:/app/config.yml:ro
-    ports:
-      - "127.0.0.1:${FINGERPRINTER_PORT:-3001}:3001"
-    # Restarted with the browsers: its connections to a recreated Chrome are
-    # dead, and its reconnects close the new one in a loop.
-    depends_on:
-      chrome-1: {condition: service_healthy, restart: true}
-      chrome-2: {condition: service_healthy, restart: true}
-      chrome-3: {condition: service_healthy, restart: true}
+    image: alpine/socat:1.8.1.3
+    init: true
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        for i in 1 2 3; do socat TCP-LISTEN:922$$i,fork,reuseaddr TCP:chrome-$$i:9222 & done
+        wait
     restart: unless-stopped
 
   # One run at a time per instance: Recon's slots follow the instance count.

@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JoshuaMart/fingerprinter/model"
 	"github.com/google/uuid"
 
 	"github.com/JoshuaMart/recon/internal/fingerprint"
@@ -35,14 +36,14 @@ const (
 // fakeScanner answers in the Fingerprinter's place.
 type fakeScanner struct {
 	mu      sync.Mutex
-	answer  func(ctx context.Context, url string) (*fingerprint.Result, error)
+	answer  func(ctx context.Context, url string) (*model.Result, error)
 	urls    []string // asked for, in order
 	version string
 	down    error
 	asked   int // health checks
 }
 
-func (f *fakeScanner) Scan(ctx context.Context, url string) (*fingerprint.Result, error) {
+func (f *fakeScanner) Scan(ctx context.Context, url string) (*model.Result, error) {
 	f.mu.Lock()
 	f.urls = append(f.urls, url)
 	answer := f.answer
@@ -58,10 +59,10 @@ func (f *fakeScanner) Health(context.Context) (string, error) {
 }
 
 // answers makes every render end the same way.
-func (f *fakeScanner) answers(r *fingerprint.Result, err error) {
+func (f *fakeScanner) answers(r *model.Result, err error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.answer = func(context.Context, string) (*fingerprint.Result, error) { return r, err }
+	f.answer = func(context.Context, string) (*model.Result, error) { return r, err }
 }
 
 // took is the URLs asked for since the last call.
@@ -183,17 +184,17 @@ func (f *fixture) count(t *testing.T, sql string, args ...any) int {
 }
 
 // page is a render of one page, without its screenshot.
-func page(techs ...fingerprint.Technology) *fingerprint.Result {
-	return &fingerprint.Result{
-		Chain:        []fingerprint.Hop{{URL: "https://a.example.com/", StatusCode: 200, Headers: map[string]string{"Server": "nginx"}}},
+func page(techs ...model.Technology) *model.Result {
+	return &model.Result{
+		Chain:        []model.Hop{{URL: "https://a.example.com/", StatusCode: 200, Headers: map[string]string{"Server": "nginx"}}},
 		Technologies: techs,
-		Cookies:      map[string]any{"session": "x"},
+		Cookies:      map[string]string{"session": "x"},
 		Version:      "v1.4.0",
 	}
 }
 
 // with gives a render a screenshot.
-func with(r *fingerprint.Result, shot string) *fingerprint.Result {
+func with(r *model.Result, shot string) *model.Result {
 	r.Screenshot = &shot
 	return r
 }

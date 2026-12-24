@@ -1,5 +1,5 @@
-// Package render dispatches due renders to the Fingerprinter, paced to what it
-// sustains, and writes what comes back: the fingerprint observation, the
+// Package render dispatches due renders to the Fingerprinter, a few at once and
+// politely to each target, and writes what comes back: the fingerprint observation, the
 // technologies, the screenshot.
 package render
 
@@ -11,6 +11,7 @@ import (
 	"math/rand/v2"
 	"time"
 
+	"github.com/JoshuaMart/fingerprinter/model"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
@@ -76,7 +77,7 @@ func (w *Writer) write(ctx context.Context, t Target, now time.Time, fn func(q *
 
 // Shot prepares the screenshot of a render, nil when it carries none. It is
 // apart from Result, which holds a transaction: decoding an image takes a while.
-func (w *Writer) Shot(r *fingerprint.Result) (*fingerprint.Shot, error) {
+func (w *Writer) Shot(r *model.Result) (*fingerprint.Shot, error) {
 	if r.Screenshot == nil || *r.Screenshot == "" {
 		return nil, nil
 	}
@@ -88,7 +89,7 @@ func (w *Writer) Shot(r *fingerprint.Result) (*fingerprint.Shot, error) {
 }
 
 // Result writes a successful render and its screenshot, nil when there is none.
-func (w *Writer) Result(ctx context.Context, t Target, r *fingerprint.Result, shot *fingerprint.Shot) error {
+func (w *Writer) Result(ctx context.Context, t Target, r *model.Result, shot *fingerprint.Shot) error {
 	now := w.now()
 	return w.write(ctx, t, now, func(q *sqlcgen.Queries, inv *inventory.Writer) error {
 		cur, err := q.GetAssetCurrent(ctx, t.AssetID)
@@ -186,7 +187,7 @@ func observe(ctx context.Context, q *sqlcgen.Queries, inv *inventory.Writer, id 
 
 // redirect says whether the render ended on a redirect, which has no page of
 // the target: an HTTP one, or the page sending the browser to another host.
-func redirect(r *fingerprint.Result) bool {
+func redirect(r *model.Result) bool {
 	if r.ExternalRedirect != "" {
 		return true
 	}

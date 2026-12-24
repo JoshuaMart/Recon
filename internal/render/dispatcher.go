@@ -6,10 +6,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/JoshuaMart/fingerprinter/model"
 	"github.com/google/uuid"
 	"golang.org/x/net/publicsuffix"
 
-	"github.com/JoshuaMart/recon/internal/fingerprint"
 	"github.com/JoshuaMart/recon/internal/store/sqlcgen"
 )
 
@@ -18,8 +18,6 @@ import (
 const (
 	perHost   = 2
 	perDomain = 4
-	// raiseEvery successes add one slot back after a 429 halved them.
-	raiseEvery = 20
 	// faultPause is how long the dispatcher waits after the renderer failed
 	// in a way that is not about the target.
 	faultPause = 30 * time.Second
@@ -29,7 +27,7 @@ const (
 	// pageSize and maxPages bound how far a pass looks down the queue.
 	pageSize = 200
 	maxPages = 10
-	// healthEvery is how often a healthy renderer is asked for its version.
+	// healthEvery is how often healthy browsers are asked if they still are.
 	healthEvery = time.Minute
 	// gcEvery is how often unnamed screenshot files are collected.
 	gcEvery = time.Hour
@@ -37,28 +35,26 @@ const (
 
 // Scanner is what the dispatcher needs from the Fingerprinter.
 type Scanner interface {
-	Scan(ctx context.Context, url string) (*fingerprint.Result, error)
+	Scan(ctx context.Context, url string) (*model.Result, error)
 	Health(ctx context.Context) (string, error)
 }
 
-// Dispatcher renders due assets at the pace the Fingerprinter sustains. The
-// due date is the queue: nothing moves it but writing a result, so a refused,
-// failed or interrupted render stays due and a restart loses nothing.
+// Dispatcher renders due assets, Max at once. The due date is the queue:
+// nothing moves it but writing a result, so a failed or interrupted render stays
+// due and a restart loses nothing.
 type Dispatcher struct {
 	Writer  *Writer
 	Scanner Scanner
 	Log     *slog.Logger
-	Max     int // the most renders in flight, below the Fingerprinter's own limit
+	Max     int // the most renders in flight
 	Tick    time.Duration
 	// OnWritten is called after a render is written: technologies and
 	// versions may have moved. Nil does nothing.
 	OnWritten func()
 
-	mu        sync.Mutex
-	limit     int // current concurrency, halved on a 429
-	successes int
-	paused    time.Time
-	inflight  map[uuid.UUID]bool
+	mu       sync.Mutex
+	paused   time.Time
+	inflight map[uuid.UUID]bool
 	// released holds the assets whose render ended since this pass read the
 	// queue: the read is stale for them, it may still call them due.
 	released map[uuid.UUID]bool
@@ -83,7 +79,7 @@ type Status struct {
 func (d *Dispatcher) Status() Status {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return Status{Healthy: d.healthy, InFlight: len(d.inflight), Limit: d.limit}
+	return Status{Healthy: d.healthy, InFlight: len(d.inflight), Limit: d.Max}
 }
 
 func (d *Dispatcher) init() {
@@ -92,7 +88,6 @@ func (d *Dispatcher) init() {
 	if d.inflight == nil {
 		d.inflight, d.hosts, d.domains = map[uuid.UUID]bool{}, map[string]int{}, map[string]int{}
 		d.released, d.faults = map[uuid.UUID]bool{}, map[uuid.UUID]int{}
-		d.limit = d.Max
 	}
 }
 
@@ -147,7 +142,7 @@ func (d *Dispatcher) Pass(ctx context.Context) error {
 	}
 
 	d.mu.Lock()
-	free := d.limit - len(d.inflight)
+	free := d.Max - len(d.inflight)
 	// Ended before this read, a render's write is in it.
 	clear(d.released)
 	d.mu.Unlock()

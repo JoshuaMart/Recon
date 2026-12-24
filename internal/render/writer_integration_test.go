@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JoshuaMart/fingerprinter/model"
 	"github.com/jackc/pgx/v5"
 
 	"github.com/JoshuaMart/recon/internal/fingerprint"
@@ -36,10 +37,10 @@ func TestAFirstRenderFillsTheAsset(t *testing.T) {
 	id := f.service(t, "a.example.com", 0)
 	f.exec(t, `UPDATE asset_current SET render_priority = 2`)
 	r := with(page(
-		fingerprint.Technology{Name: "Nginx", Version: "1.24", Category: "Web servers"},
-		fingerprint.Technology{Name: "Cloudflare", Category: "WAF"},
+		model.Technology{Name: "Nginx", Version: "1.24", Category: "Web servers"},
+		model.Technology{Name: "Cloudflare", Category: "WAF"},
 	), look(t, "left"))
-	r.Metadata = &fingerprint.Metadata{RobotsTXT: true}
+	r.Metadata = &model.Metadata{RobotsTXT: true}
 	f.scanner.answers(r, nil)
 	f.pass(t)
 
@@ -66,7 +67,7 @@ func TestAFirstRenderFillsTheAsset(t *testing.T) {
 func TestTheSamePageWritesNothing(t *testing.T) {
 	f := setup(t)
 	f.service(t, "a.example.com", 0)
-	f.scanner.answers(with(page(fingerprint.Technology{Name: "PHP", Version: "8.1"}), look(t, "left")), nil)
+	f.scanner.answers(with(page(model.Technology{Name: "PHP", Version: "8.1"}), look(t, "left")), nil)
 	for range 2 {
 		f.pass(t)
 		if got := f.changes(t); len(got) != 0 {
@@ -90,8 +91,8 @@ func TestTheSamePageWritesNothing(t *testing.T) {
 func TestTechnologiesChangeOneByOne(t *testing.T) {
 	f := setup(t)
 	id := f.service(t, "a.example.com", 0)
-	tech := func(name, version string) fingerprint.Technology {
-		return fingerprint.Technology{Name: name, Version: version}
+	tech := func(name, version string) model.Technology {
+		return model.Technology{Name: name, Version: version}
 	}
 	f.scanner.answers(with(page(tech("Nginx", "1.24"), tech("PHP", "8.1"), tech("jQuery", "3.6"), tech("React", "18")), look(t, "left")), nil)
 	f.pass(t)
@@ -128,9 +129,9 @@ func TestAFailedRenderIsNotAChangeOfThePage(t *testing.T) {
 	f.service(t, "a.example.com", 0)
 	same := with(page(), look(t, "left"))
 	moved := with(page(), look(t, "left"))
-	moved.Cookies = map[string]any{"other": "x"}
+	moved.Cookies = map[string]string{"other": "x"}
 	for i, step := range []struct {
-		page    *fingerprint.Result
+		page    *model.Result
 		changes []string
 	}{
 		{same, nil}, // the first page, after a failure
@@ -184,7 +185,7 @@ func TestARenderWithoutItsCaptureIsRetried(t *testing.T) {
 	f := setup(t)
 	id := f.service(t, "a.example.com", 0)
 	for _, step := range []struct {
-		r        *fingerprint.Result
+		r        *model.Result
 		failures int16
 		wait     time.Duration
 	}{
@@ -209,10 +210,10 @@ func TestARedirectIsNotRetried(t *testing.T) {
 	f := setup(t)
 	id := f.service(t, "a.example.com", 0)
 	http := page()
-	http.Chain = append(http.Chain, fingerprint.Hop{URL: "https://a.example.com/login", StatusCode: 301})
+	http.Chain = append(http.Chain, model.Hop{URL: "https://a.example.com/login", StatusCode: 301})
 	sso := page()
 	sso.ExternalRedirect = "https://login.example.net/authorize?client=api&state=x1"
-	for _, r := range []*fingerprint.Result{http, sso} {
+	for _, r := range []*model.Result{http, sso} {
 		f.scanner.answers(r, nil)
 		f.pass(t)
 		f.scheduled(t, id, 0, periodic)

@@ -14,7 +14,7 @@ flowchart TD
   A --> SE[search]
   N --> SE
   RU --> IG[ingest] --> INV[inventory]
-  RE --> FP[fingerprint]
+  RE --> FP[fingerprint] --> LIB([Fingerprinter library])
   RE --> INV
   C --> INV
   INV --> L[lifecycle] & SC[scope]
@@ -36,7 +36,7 @@ its component, so the watcher is built after the others.
 | Loop | Runs when | Reads its work from |
 |---|---|---|
 | `runs.Scheduler` | always. Without `fastrecon.url`, runs stay queued | queued runs, due dates |
-| `render.Dispatcher` | `render.url` is set | render due dates |
+| `render.Dispatcher` | `render.browsers` is not empty | render due dates |
 | `scope.Syncer` | `scopes_extractor.url` is set | ScopesExtractor |
 | `ct.Stream` | `ct.url` is set | the websocket |
 | `notify.Evaluator` | always | alerting saved searches |
@@ -73,15 +73,15 @@ sequenceDiagram
   participant S as Scheduler
   participant F as FastRecon
   participant R as Dispatcher
-  participant P as Fingerprinter
+  participant P as Chrome
   W->>D: asset, scope status, first due date
   S->>D: takes the hosts due
   S->>F: run on this list
   F-->>S: report
   S->>D: observations, state, changes, next due dates (one transaction)
   R->>D: takes the services due for a render
-  R->>P: scan
-  P-->>R: technologies, headers, screenshot
+  R->>P: opens the page, through the Fingerprinter
+  P-->>R: page, headers, screenshot
   R->>D: fingerprint observation, technologies, changes
 ```
 

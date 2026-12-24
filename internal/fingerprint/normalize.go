@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/JoshuaMart/fingerprinter/model"
+
 	"github.com/JoshuaMart/recon/internal/canon"
 )
 
@@ -91,7 +93,7 @@ func header(name, value string) (string, bool) {
 
 // Normalize turns a render into its observation. Everything but the chain is
 // sorted, on enough to leave no tie: the order must not make a difference.
-func Normalize(r *Result) Data {
+func Normalize(r *model.Result) Data {
 	d := Data{
 		ExternalHosts: hosts(r.ExternalHosts), WebSockets: sortedLower(r.WebSockets), ExternalRedirect: canonicalURL(r.ExternalRedirect),
 	}
@@ -125,7 +127,7 @@ func Normalize(r *Result) Data {
 	return d
 }
 
-func hop(h Hop) HopData {
+func hop(h model.Hop) HopData {
 	out := HopData{URL: canonicalURL(h.URL), StatusCode: h.StatusCode, Title: strings.TrimSpace(deref(h.Title))}
 	for k, v := range h.Headers {
 		name := strings.ToLower(strings.TrimSpace(k))

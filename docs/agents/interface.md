@@ -119,7 +119,7 @@ Build a term with `quote`, never by hand: a tag or a name with a space becomes t
 - **"Scan the N oldest" does not call `POST /api/wildcards/recon`.** It queues the rows shown one by one, so
   that what the filters hide is never scanned.
 - **Opening an asset writes**: it marks it as seen, then refreshes the unseen count.
-- The header reads health every 30 seconds, and names only the database, the sync and the Fingerprinter. The rest of what
+- The header reads health every 30 seconds, and names only the database, the sync and the browsers. The rest of what
   fails is in the activity panel.
 
 ## Tests

@@ -4,8 +4,8 @@ description: When a page is opened in a browser, what that gives, how renders ar
 
 # Rendering
 
-FastRecon tells whether something answers, cheaply. The Fingerprinter opens the page in a real browser: it
-is slow, and it is the [only source](principles.md#p4-one-producer-per-value) of technologies, versions and
+FastRecon tells whether something answers, cheaply. The Fingerprinter, a library in Recon, opens the page in
+a real browser: it is slow, and it is the [only source](principles.md#p4-one-producer-per-value) of technologies, versions and
 screenshots.
 
 ```mermaid
@@ -61,13 +61,17 @@ A recon can bring a thousand services at once. They wait, and nothing is lost on
 
 | Rule | Value |
 |---|---|
-| renders at once | `render.concurrency`, halved when the Fingerprinter says it is busy, raised by one every 20 successes |
+| renders at once | `render.concurrency`, over all the browsers |
 | per host | 2 at once |
 | per registrable domain | 4 at once |
-| Fingerprinter down or faulty | renders pause 30 seconds, then it is asked again |
+| a browser down or faulty | renders pause 30 seconds, then the browsers are asked again |
 
 A target held back by these limits does not block the others behind it. The activity panel shows the
-renders in flight, the current limit and the queue by priority.
+renders in flight, the limit and the queue by priority.
+
+Around the page itself, a render sends the site a few more requests: a page that does not exist, known paths,
+robots.txt, the favicon. Those that do not go through a browser leave from Recon, and never go to a network
+it is on.
 
 ## When a render fails
 
@@ -76,8 +80,8 @@ renders in flight, the current limit and the queue by priority.
 | the target did not answer the browser | one inconclusive result, never a step toward `inactive` | 6 h, doubled each time, up to 21 days |
 | the page came back without a screenshot | the rest is kept | same as above |
 | the page redirects elsewhere, to a login for instance | kept without a screenshot | 21 days |
-| the Fingerprinter was busy or down | none | still due |
-| the Fingerprinter failed on this page 3 times in a row | none: the target was not measured | same as above, and the others go on |
+| a browser was down | none | still due |
+| the render failed on this page 3 times in a row, the browsers answering | none: the target was not measured | same as above, and the others go on |
 
 ## Screenshots
 
@@ -91,9 +95,11 @@ renders in flight, the current limit and the queue by priority.
 
 | Setting | Default | |
 |---|---|---|
-| `render.url` | empty | the Fingerprinter. Empty: renders stay due and stored screenshots are not served |
-| `render.concurrency` | `20` | keep it below the Fingerprinter's own limit. The production stack uses 10 |
-| `render.timeout` | `2m` | one render |
+| `render.browsers` | empty | the address of each Chrome, `http://host:9222`. Empty: renders stay due and stored screenshots are not served |
+| `render.user_agent` | `Recon/1.0` | what targets see, for a program that asks for its own |
+| `render.concurrency` | `20` | each takes about three pages of a browser. The production stack uses 10 |
+| `render.timeout` | `90s` | one render |
+| `render.page_timeout` | `30s` | the loading of one page of it. Shorter, slow pages lose their screenshot |
 | `render.periodic` | `504h` | next render after a success, and the longest retry |
 | `render.retry` | `6h` | first retry |
 | `screenshots.dir` | `/data/screenshots` | |

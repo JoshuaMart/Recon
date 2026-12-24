@@ -25,7 +25,7 @@
 			<span class="state {tone(health.sync)}"><span class="dot" aria-hidden="true"></span>{health.sync ?? '—'}</span>
 		</div>
 		<div class="tile">
-			<span class="label">Fingerprinter</span>
+			<span class="label">Chrome</span>
 			<span class="state {tone(health.render)}"><span class="dot" aria-hidden="true"></span>{health.render ?? '—'}</span>
 		</div>
 		<div class="tile">

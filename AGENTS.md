@@ -26,8 +26,10 @@ every program hunted on, keeps it fresh, and makes it queryable through a filter
   `internal/store/sqlcgen` by hand.
 - Never start a recon, or turn verification on, against real targets unless asked: both send traffic to
   every in-scope host.
-- ScopesExtractor, FastRecon, the Fingerprinter and certstream are separate projects. Recon never embeds
-  them, and they never reach its database.
+- ScopesExtractor, FastRecon and certstream are separate services. Recon never embeds them, and they never
+  reach its database.
+- The Fingerprinter is a library, which only `internal/fingerprint` drives: the other packages know its result
+  types (`model`), nothing else of it.
 - UI copy is in English, sentence case headings, no em dashes. The docs have [their own rules](docs/AGENTS.md).
 
 ## Commands
@@ -59,7 +61,7 @@ other: they communicate through the database.
 | `internal/runs` | run queue, scheduler, the `serve` and `scaleway` runners, run tokens | `runs.md` |
 | `internal/lifecycle` | state machine and backoff, pure functions | `lifecycle.md` |
 | `internal/ct` | Certificate Transparency reader, matcher and writer | `ct.md` |
-| `internal/render`, `internal/fingerprint` | render dispatcher; Fingerprinter client, versions, screenshots | `rendering.md` |
+| `internal/render`, `internal/fingerprint` | render dispatcher; the Fingerprinter library, versions, screenshots | `rendering.md` |
 | `internal/search` | parser, AST, SQL compiler, facets, feed, export | `search.md` |
 | `internal/notify` | outbox, channels, saved search alerts, health checks | `notifications.md` |
 | `internal/api` | HTTP handlers, authentication | `api.md` |

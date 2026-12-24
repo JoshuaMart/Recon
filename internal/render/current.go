@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/JoshuaMart/fingerprinter/model"
 	"github.com/google/uuid"
 
 	"github.com/JoshuaMart/recon/internal/fingerprint"
@@ -13,7 +14,7 @@ import (
 )
 
 // current projects a render onto asset_current, for search.
-func current(id uuid.UUID, d fingerprint.Data, techs []fingerprint.Technology) sqlcgen.SetRenderCurrentParams {
+func current(id uuid.UUID, d fingerprint.Data, techs []model.Technology) sqlcgen.SetRenderCurrentParams {
 	var redirectHosts, headerNames, scriptHashes []string
 	for _, h := range d.Chain {
 		if u, err := url.Parse(h.URL); err == nil && u.Hostname() != "" {

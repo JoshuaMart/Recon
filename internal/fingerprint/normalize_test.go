@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"slices"
 	"testing"
+
+	"github.com/JoshuaMart/fingerprinter/model"
 )
 
 func TestParseVersion(t *testing.T) {
@@ -33,9 +35,9 @@ func TestPrecision(t *testing.T) {
 	}
 }
 
-func render(t *testing.T, s string) *Result {
+func render(t *testing.T, s string) *model.Result {
 	t.Helper()
-	var r Result
+	var r model.Result
 	if err := json.Unmarshal([]byte(s), &r); err != nil {
 		t.Fatal(err)
 	}

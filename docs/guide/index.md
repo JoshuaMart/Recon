@@ -31,14 +31,15 @@ flowchart LR
 ## The services around it
 
 Recon is one program: the API, the interface and every background loop. It decides and remembers. The
-scanning is done by separate services, which never reach its database.
+scanning is done by separate services, which never reach its database. Only the reading of a page is its own: a
+library, the Fingerprinter, drives the browsers and names the technologies.
 
 ```mermaid
 flowchart LR
   SE[ScopesExtractor] -->|scopes, polled| R[Recon]
   CT[certstream] -->|new certificates| R
   R <-->|targets, report| FR[FastRecon]
-  R <-->|page, technologies, screenshot| FP[Fingerprinter]
+  R <-->|page, screenshot| CH[Chrome]
   R <--> DB[(PostgreSQL)]
   R -->|Discord, webhook| N((you))
 ```
@@ -47,7 +48,7 @@ flowchart LR
 |---|---|---|
 | ScopesExtractor | tracks the scopes of the bug bounty platforms | manual programs only |
 | FastRecon | enumeration, DNS, port scan, HTTP probe | runs stay queued |
-| Fingerprinter | opens a page in a browser | no technologies, no screenshots |
+| Chrome, one or more | opens a page | no technologies, no screenshots |
 | certstream | streams new certificates | no Certificate Transparency |
 
 ## What you decide, what runs alone

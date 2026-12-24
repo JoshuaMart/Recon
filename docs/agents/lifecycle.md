@@ -50,7 +50,7 @@ curves, `Promote`, `FullFloor`, `GiveUp`, `Jitter` and the thresholds are consta
 - `fingerprint` is skipped for death. It only counts as an observer.
 - `Observers` says who must fail for `unobservable`: `dns` alone for a host, so filtered ports never do it.
   A service needs `http` and `fingerprint`, and an observer that never ran does not count as failing.
-  Without a Fingerprinter, no service becomes `unobservable`.
+  Without a browser, no service becomes `unobservable`.
 
 The outcomes come from `internal/ingest`: `qualify.go`, `missing` in `service.go`, and `DeadOrigin`. See
 [Ingestion](ingestion.md).

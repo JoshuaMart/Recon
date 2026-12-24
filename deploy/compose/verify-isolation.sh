@@ -2,9 +2,9 @@
 # Checks the network properties of the stack, each next to a probe that must
 # succeed, so a missing tool cannot pass for isolation.
 #
-#   the fingerprinter reaches recon, and cannot reach postgres
+#   the browsers' relay reaches recon, and cannot reach postgres
 #   postgres reaches recon, and cannot reach the internet
-#   chrome reaches the internet and the fingerprinter, and neither recon nor postgres
+#   chrome reaches the internet and its relay, and neither recon nor postgres
 #
 # The production stack: RECON_COMPOSE=deploy/compose/compose.prod.yaml
 set -u
@@ -21,13 +21,13 @@ probe() { # service, description, expected (yes|no), command
 	fi
 }
 
-probe fingerprinter "reaches recon" yes "nc -z -w 3 recon 8080"
-probe fingerprinter "cannot reach postgres" no "nc -z -w 3 postgres 5432"
+probe cdp "reaches recon" yes "nc -z -w 3 recon 8080"
+probe cdp "cannot reach postgres" no "nc -z -w 3 postgres 5432"
 probe postgres "reaches recon" yes "wget -q -T 3 -O /dev/null http://recon:8080/api/health"
 probe postgres "cannot reach the internet" no "wget -q -T 3 -O /dev/null https://example.com"
 # Chrome runs code a target wrote: it has bash and no network tool.
 probe chrome-1 "reaches the internet" yes "timeout 5 bash -c '</dev/tcp/example.com/443'"
-probe chrome-1 "reaches the fingerprinter" yes "timeout 3 bash -c '</dev/tcp/fingerprinter/3001'"
+probe chrome-1 "reaches its relay" yes "timeout 3 bash -c '</dev/tcp/cdp/9221'"
 probe chrome-1 "cannot reach recon" no "timeout 3 bash -c '</dev/tcp/recon/8080'"
 probe chrome-1 "cannot reach postgres" no "timeout 3 bash -c '</dev/tcp/postgres/5432'"
 exit $fail

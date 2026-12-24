@@ -1,0 +1,29 @@
+name: Go and its modules
+description: Installs Go and downloads the modules, the private Fingerprinter included.
+
+inputs:
+  go-version:
+    required: true
+  key:
+    description: The read-only deploy key of the Fingerprinter.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@v7
+      with:
+        go-version: ${{ inputs.go-version }}
+        # Never cached: this repository is public, a pull request from a fork can read
+        # its caches, and the modules hold the source of a private one.
+        cache: false
+    # The key is gone before any other step runs.
+    - shell: bash
+      env:
+        KEY: ${{ inputs.key }}
+      run: |
+        umask 077
+        file=$(mktemp)
+        trap 'rm -f "$file"' EXIT
+        printf '%s' "$KEY" >"$file"
+        deploy/download-modules.sh "$file"

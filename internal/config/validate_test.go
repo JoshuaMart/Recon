@@ -67,9 +67,12 @@ func TestAWrongValueNamesItsSetting(t *testing.T) {
 		{"the dormant each second", func(c *Config) { c.Verification.Dormant = time.Second }, "verification"},
 		{"archived at once", func(c *Config) { c.Verification.ArchiveAfter = 0 }, "verification"},
 
-		{"no scheme", func(c *Config) { c.Render.URL = "fingerprinter:3000" }, "render.url"},
+		{"no scheme", func(c *Config) { c.Render.Browsers = []string{"http://chrome-1:9222", "chrome-2:9222"} }, `render.browsers holds "chrome-2:9222"`},
+		{"a websocket", func(c *Config) { c.Render.Browsers = []string{"ws://chrome:9222"} }, "render.browsers"},
+		{"no user agent", func(c *Config) { c.Render.UserAgent = "" }, "render.user_agent"},
 		{"none in flight", func(c *Config) { c.Render.Concurrency = 0 }, "render:"},
 		{"no timeout", func(c *Config) { c.Render.Timeout = 0 }, "render:"},
+		{"a page longer than its render", func(c *Config) { c.Render.PageTimeout = c.Render.Timeout + 1 }, "render:"},
 		{"a render each minute", func(c *Config) { c.Render.Periodic = time.Minute }, "render:"},
 		{"a retry each second", func(c *Config) { c.Render.Retry = time.Second }, "render:"},
 

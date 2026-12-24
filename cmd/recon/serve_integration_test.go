@@ -14,6 +14,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
+
 	"github.com/JoshuaMart/recon/internal/store"
 	"github.com/JoshuaMart/recon/internal/store/storetest"
 )
@@ -192,6 +195,31 @@ SELECT id, 'verification', 'resolve', 'schedule', 'running', '{a.acme.com}', now
 	}
 }
 
+// chrome is a browser without a page: it says where its websocket is, and takes
+// every command.
+func chrome(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == "/json/version" {
+		_, _ = io.WriteString(w, `{"webSocketDebuggerUrl":"ws://localhost/devtools/browser/1"}`)
+		return
+	}
+	conn, err := websocket.Accept(w, r, nil)
+	if err != nil {
+		return
+	}
+	defer func() { _ = conn.CloseNow() }()
+	for {
+		var command struct {
+			ID int64 `json:"id"`
+		}
+		if wsjson.Read(r.Context(), conn, &command) != nil {
+			return
+		}
+		if wsjson.Write(r.Context(), conn, map[string]any{"id": command.ID, "result": map[string]any{}}) != nil {
+			return
+		}
+	}
+}
+
 // Each brick configured reaches the API, and its loop runs.
 func TestServeWiresWhatIsConfigured(t *testing.T) {
 	scopes := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -202,16 +230,18 @@ func TestServeWiresWhatIsConfigured(t *testing.T) {
 		_, _ = io.WriteString(w, `{"count":1,"scopes":[{"slug":"acme","platform":"h1","program_name":"Acme","value":"*.acme.test","type":"web","is_in_scope":true}]}`)
 	}))
 	defer scopes.Close()
-	// It answers the renderer's health and FastRecon's, and is no websocket.
+	// It answers FastRecon's health, and is no websocket.
 	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, `{"version":"1.0.0"}`) }))
 	defer other.Close()
+	browser := httptest.NewServer(http.HandlerFunc(chrome))
+	defer browser.Close()
 
 	st := storetest.New(t)
 	configure(t, st)
 	for name, value := range map[string]string{
 		"SCOPES_EXTRACTOR__URL": scopes.URL, "SCOPES_EXTRACTOR__API_KEY": "scopes-key",
 		"FASTRECON__URL": other.URL, "FASTRECON__API_TOKEN": "fastrecon-token",
-		"RENDER__URL": other.URL, "SCREENSHOTS__DIR": t.TempDir(),
+		"RENDER__BROWSERS": browser.URL, "SCREENSHOTS__DIR": t.TempDir(),
 		"CT__URL":             "ws" + strings.TrimPrefix(other.URL, "http"),
 		"NOTIFY__DISCORD_URL": other.URL + "/discord-token",
 	} {

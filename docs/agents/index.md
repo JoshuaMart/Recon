@@ -19,7 +19,7 @@ brick is for, and what the owner can set, is in the [guide](../guide/index.md). 
 | the run queue, a runner, job tokens | [Runs](runs.md) |
 | the certificate feed, the CT lane | [Certificate Transparency](ct.md) |
 | states, counters, due dates | [Lifecycle](lifecycle.md) |
-| the Fingerprinter, versions, screenshots | [Rendering](rendering.md) |
+| the Fingerprinter library, versions, screenshots | [Rendering](rendering.md) |
 | the query language, facets, the changes feed | [Search](search.md) |
 | the outbox, alerts, health checks | [Notifications](notifications.md) |
 | a route, authentication | [HTTP API](api.md) |
