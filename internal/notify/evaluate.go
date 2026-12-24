@@ -84,6 +84,9 @@ func (e *Evaluator) Pass(ctx context.Context) error {
 	}
 	for _, s := range searches {
 		if err := e.evaluate(ctx, s); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
 			e.Log.WarnContext(ctx, "saved search not evaluated", "search", s.Name, "err", err)
 		}
 	}
@@ -115,9 +118,6 @@ func (e *Evaluator) evaluate(ctx context.Context, s sqlcgen.SavedSearch) error {
 	if err != nil {
 		return err
 	}
-	if ids == nil {
-		ids = []uuid.UUID{}
-	}
 	added, err := q.AddMatches(ctx, sqlcgen.AddMatchesParams{SearchID: s.ID, Assets: ids, Now: now})
 	if err != nil {
 		return err
@@ -128,18 +128,7 @@ func (e *Evaluator) evaluate(ctx context.Context, s sqlcgen.SavedSearch) error {
 	// The first evaluation records what the search already matches: the
 	// alert is about what comes next.
 	if s.EvaluatedAt != nil && len(added) > 0 {
-		labels, err := q.MatchLabels(ctx, added[:min(len(added), MaxItems)])
-		if err != nil {
-			return err
-		}
-		items := make([]string, 0, len(labels))
-		for _, l := range labels {
-			items = append(items, Label(l.Key, l.StatusCode, l.Title))
-		}
-		if err := Enqueue(ctx, q, Event{
-			Kind: KindSavedSearch, Group: "search:" + s.ID.String(), Title: s.Name, Items: items, Count: len(added),
-			Link: e.searchLink(s), Window: SavedSearchWindow,
-		}, now); err != nil {
+		if err := e.announce(ctx, q, s, added, now); err != nil {
 			return err
 		}
 	}
@@ -147,6 +136,22 @@ func (e *Evaluator) evaluate(ctx context.Context, s sqlcgen.SavedSearch) error {
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+// announce enqueues the assets that entered a search.
+func (e *Evaluator) announce(ctx context.Context, q *sqlcgen.Queries, s sqlcgen.SavedSearch, added []uuid.UUID, now time.Time) error {
+	labels, err := q.MatchLabels(ctx, added[:min(len(added), MaxItems)])
+	if err != nil {
+		return err
+	}
+	items := make([]string, 0, len(labels))
+	for _, l := range labels {
+		items = append(items, Label(l.Key, l.StatusCode, l.Title))
+	}
+	return Enqueue(ctx, q, Event{
+		Kind: KindSavedSearch, Group: "search:" + s.ID.String(), Title: s.Name, Items: items, Count: len(added),
+		Link: e.searchLink(s), Window: SavedSearchWindow,
+	}, now)
 }
 
 func (e *Evaluator) searchLink(s sqlcgen.SavedSearch) string {

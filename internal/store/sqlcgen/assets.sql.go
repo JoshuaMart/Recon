@@ -13,17 +13,6 @@ import (
 	"github.com/google/uuid"
 )
 
-const countWildcardAssets = `-- name: CountWildcardAssets :one
-SELECT count(*)::int FROM asset WHERE wildcard_id = $1
-`
-
-func (q *Queries) CountWildcardAssets(ctx context.Context, wildcardID *uuid.UUID) (int32, error) {
-	row := q.db.QueryRow(ctx, countWildcardAssets, wildcardID)
-	var column_1 int32
-	err := row.Scan(&column_1)
-	return column_1, err
-}
-
 const getAssetCurrent = `-- name: GetAssetCurrent :one
 SELECT asset_id, program_id, kind, key, host, port, scheme, scope_status, lifecycle, dns_state, tcp_state, http_state, ips, cname, cdn, status_code, title, server, final_url, first_seen, last_seen, last_changed, next_resolve_at, next_full_at, backoff_tier, lifecycle_since, last_checked_at, next_render_at, render_priority, last_render_at, redirect_hosts, header_names, cookie_names, script_hashes, favicon_hash, external_hosts, web_sockets, has_robots, has_sitemap, has_llms_txt, waf, headers, asn, asn_org, country, ct_lane, render_failures FROM asset_current WHERE asset_id = $1
 `
@@ -119,7 +108,7 @@ func (q *Queries) InsertAssetCurrent(ctx context.Context, arg InsertAssetCurrent
 }
 
 const listProgramAssets = `-- name: ListProgramAssets :many
-SELECT id, kind, key, host, port, scheme, scope_status FROM asset WHERE program_id = $1 ORDER BY id
+SELECT id, kind, key, host, port, scope_status FROM asset WHERE program_id = $1 ORDER BY id
 `
 
 type ListProgramAssetsRow struct {
@@ -128,7 +117,6 @@ type ListProgramAssetsRow struct {
 	Key         string    `json:"key"`
 	Host        string    `json:"host"`
 	Port        *int32    `json:"port"`
-	Scheme      *string   `json:"scheme"`
 	ScopeStatus string    `json:"scope_status"`
 }
 
@@ -147,7 +135,6 @@ func (q *Queries) ListProgramAssets(ctx context.Context, programID uuid.UUID) ([
 			&i.Key,
 			&i.Host,
 			&i.Port,
-			&i.Scheme,
 			&i.ScopeStatus,
 		); err != nil {
 			return nil, err
@@ -349,7 +336,7 @@ VALUES ($1, $2, $3, $4, $5, $6,
 ON CONFLICT (program_id, kind, key) DO UPDATE
 SET last_seen = CASE WHEN $13::bool THEN GREATEST(asset.last_seen, EXCLUDED.last_seen) ELSE asset.last_seen END,
     scope_status = EXCLUDED.scope_status
-RETURNING asset.id, asset.first_seen, asset.scope_status, COALESCE((SELECT scope_status FROM old), '')::text AS old_scope_status
+RETURNING asset.id, (asset.xmax = 0)::bool AS inserted, COALESCE((SELECT scope_status FROM old), '')::text AS old_scope_status
 `
 
 type UpsertAssetParams struct {
@@ -370,13 +357,14 @@ type UpsertAssetParams struct {
 
 type UpsertAssetRow struct {
 	ID             uuid.UUID `json:"id"`
-	FirstSeen      time.Time `json:"first_seen"`
-	ScopeStatus    string    `json:"scope_status"`
+	Inserted       bool      `json:"inserted"`
 	OldScopeStatus string    `json:"old_scope_status"`
 }
 
 // UpsertAsset creates an asset or, when it exists, records the sighting and the
-// scope status in force now. old_scope_status is empty for a new asset.
+// scope status in force now. old_scope_status is empty when the asset did not
+// exist as the statement started: created here, or by a transaction this one
+// waited for, which only inserted tells apart.
 func (q *Queries) UpsertAsset(ctx context.Context, arg UpsertAssetParams) (UpsertAssetRow, error) {
 	row := q.db.QueryRow(ctx, upsertAsset,
 		arg.ProgramID,
@@ -394,11 +382,6 @@ func (q *Queries) UpsertAsset(ctx context.Context, arg UpsertAssetParams) (Upser
 		arg.Sighting,
 	)
 	var i UpsertAssetRow
-	err := row.Scan(
-		&i.ID,
-		&i.FirstSeen,
-		&i.ScopeStatus,
-		&i.OldScopeStatus,
-	)
+	err := row.Scan(&i.ID, &i.Inserted, &i.OldScopeStatus)
 	return i, err
 }

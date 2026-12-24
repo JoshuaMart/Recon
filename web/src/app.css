@@ -144,112 +144,6 @@ h1 {
 	gap: 20px;
 }
 
-/* Controls */
-.btn {
-	font: inherit;
-	font-size: 13px;
-	font-weight: 500;
-	line-height: 1;
-	height: 34px;
-	padding: 0 12px;
-	border-radius: 8px;
-	border: 1px solid var(--line-strong);
-	background: var(--control);
-	color: var(--text);
-	display: inline-flex;
-	align-items: center;
-	gap: 6px;
-	cursor: pointer;
-	text-decoration: none;
-	white-space: nowrap;
-	transition-property: background-color, scale;
-	transition-duration: 150ms;
-	transition-timing-function: ease-out;
-}
-
-.btn-sm {
-	height: 28px;
-	padding: 0 10px;
-	font-size: 12px;
-}
-
-.btn-primary {
-	background: var(--accent);
-	border-color: transparent;
-	color: var(--bg);
-}
-
-.btn:disabled {
-	opacity: 0.55;
-	cursor: default;
-}
-
-.seg-group {
-	display: inline-flex;
-	gap: 2px;
-	padding: 3px;
-	border-radius: 9px;
-	background: var(--raised);
-	box-shadow: inset 0 0 0 1px oklch(1 0 0 / 0.05);
-}
-
-.seg {
-	font: inherit;
-	font-size: 13px;
-	font-weight: 500;
-	height: 28px;
-	padding: 0 10px;
-	border-radius: 6px;
-	border: 0;
-	background: transparent;
-	color: var(--muted);
-	cursor: pointer;
-	display: inline-flex;
-	align-items: center;
-	gap: 6px;
-}
-
-.seg[aria-pressed='true'] {
-	background: var(--pressed);
-	color: var(--text-strong);
-}
-
-.input,
-.select,
-.textarea {
-	font: inherit;
-	font-size: 13px;
-	height: 34px;
-	padding: 0 10px;
-	border-radius: 8px;
-	border: 1px solid var(--line-strong);
-	background: var(--raised);
-	color: var(--text-strong);
-	min-width: 0;
-}
-
-.textarea {
-	height: auto;
-	padding: 8px 10px;
-	resize: vertical;
-}
-
-.input:focus-visible,
-.select:focus-visible,
-.textarea:focus-visible {
-	outline: 2px solid var(--accent);
-	outline-offset: 1px;
-}
-
-.btn:focus-visible,
-.seg:focus-visible,
-a:focus-visible,
-button:focus-visible,
-summary:focus-visible {
-	outline: 2px solid var(--accent);
-	outline-offset: 2px;
-}
-
 /* Surfaces */
 .panel {
 	border-radius: 12px;
@@ -389,6 +283,12 @@ th.end {
 	font-size: 13px;
 }
 
+/* After the boxes above: a small error is small. */
+.small {
+	font-size: 12px;
+	margin: 0;
+}
+
 dl.kv {
 	display: grid;
 	grid-template-columns: minmax(96px, max-content) 1fr;
@@ -427,22 +327,7 @@ img.shot {
 	a:hover {
 		color: oklch(0.88 0.1 162);
 	}
-	.btn:not(:disabled):hover {
-		background: var(--control-hover);
-	}
-	.btn-primary:not(:disabled):hover {
-		background: var(--accent-hover);
-	}
-	.seg:hover {
-		color: var(--text-strong);
-	}
 	tbody tr:hover td {
 		background: oklch(0.19 0.007 260);
-	}
-}
-
-@media (prefers-reduced-motion: no-preference) {
-	.btn:not(:disabled):active {
-		scale: 0.96;
 	}
 }

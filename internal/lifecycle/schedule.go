@@ -51,13 +51,14 @@ type Input struct {
 	NextFull    *time.Time
 }
 
+// after is now plus d, spread by the jitter. rnd returns a value in [0, 1).
+func (c Cadences) after(d time.Duration, now time.Time, rnd func() float64) time.Time {
+	return now.Add(time.Duration(float64(d) * (1 + c.Jitter*(2*rnd()-1))))
+}
+
 // Schedule computes the next due dates. rnd returns a value in [0, 1).
 func (c Cadences) Schedule(in Input, now time.Time, rnd func() float64) Plan {
-	at := func(d time.Duration) *time.Time {
-		j := 1 + c.Jitter*(2*rnd()-1)
-		t := now.Add(time.Duration(float64(d) * j))
-		return &t
-	}
+	at := func(d time.Duration) *time.Time { return new(c.after(d, now, rnd)) }
 	switch in.State {
 	case Archived:
 		return Plan{}
@@ -72,13 +73,11 @@ func (c Cadences) Schedule(in Input, now time.Time, rnd func() float64) Plan {
 	case Inactive, Unobservable:
 		return Plan{NextFull: at(c.Dormant)}
 	case Flapping:
-		tier := min(in.Tier, len(c.Flapping)-1)
-		d := c.Flapping[tier]
-		p := Plan{NextResolve: in.NextResolve, NextFull: in.NextFull, Tier: in.Tier + 1}
+		d := c.Flapping[min(in.Tier, len(c.Flapping)-1)]
 		// The stage that just ran is measured: its date moves to the nominal
 		// cadence, and a failing layer pulls it back in below. Keeping it would
 		// leave it in the past, and the host would be due again at once.
-		p.NextResolve = at(c.Resolve)
+		p := Plan{NextResolve: at(c.Resolve), NextFull: in.NextFull, Tier: in.Tier + 1}
 		if in.Stage == "full" || p.NextFull == nil {
 			p.NextFull = at(c.Full)
 		}
@@ -87,7 +86,10 @@ func (c Cadences) Schedule(in Input, now time.Time, rnd func() float64) Plan {
 			p.NextResolve = at(d)
 		}
 		if in.Failing["tcp"] {
-			p.NextFull = at(max(d, c.FullFloor))
+			// Brought forward, never back: a resolve in between saw no port.
+			if soon := at(max(d, c.FullFloor)); soon.Before(*p.NextFull) {
+				p.NextFull = soon
+			}
 		}
 		return p
 	}
@@ -112,23 +114,20 @@ func (c Cadences) Schedule(in Input, now time.Time, rnd func() float64) Plan {
 // for the nominal full would take a week to confirm what a day can.
 func (c Cadences) Recheck(failures int, now time.Time, rnd func() float64) time.Time {
 	d := max(c.Flapping[min(max(failures-1, 0), len(c.Flapping)-1)], c.FullFloor)
-	return now.Add(time.Duration(float64(d) * (1 + c.Jitter*(2*rnd()-1))))
+	return c.after(d, now, rnd)
 }
 
 // Retry moves the date of a stage that ran without reaching the host, keeping
 // the other: a resolve is retried on the flapping curve's first rung, a full
 // no sooner than its floor.
 func (c Cadences) Retry(stage string, resolve, full *time.Time, now time.Time, rnd func() float64) (*time.Time, *time.Time) {
-	at := func(d time.Duration) *time.Time {
-		t := now.Add(time.Duration(float64(d) * (1 + c.Jitter*(2*rnd()-1))))
-		return &t
+	at := func(d time.Duration) *time.Time { return new(c.after(d, now, rnd)) }
+	if stage != "full" {
+		return at(c.Flapping[0]), full
 	}
-	if stage == "full" {
-		full = at(c.FullFloor)
-		if resolve != nil && !resolve.After(now) {
-			resolve = at(c.Flapping[0])
-		}
-		return resolve, full
+	full = at(c.FullFloor)
+	if resolve != nil && !resolve.After(now) {
+		resolve = at(c.Flapping[0])
 	}
-	return at(c.Flapping[0]), full
+	return resolve, full
 }

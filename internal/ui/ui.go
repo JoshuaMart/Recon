@@ -2,7 +2,6 @@
 package ui
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"embed"
 	"encoding/base64"
@@ -76,15 +75,11 @@ var inlineScript = regexp.MustCompile(`(?s)<script>(.*?)</script>`)
 // SvelteKit starts the app with, and nothing else: screenshots of targets and
 // their titles are shown here, so no other origin and no other inline script.
 func policy(index []byte) string {
-	hashes := []string{}
+	var b strings.Builder
+	b.WriteString("default-src 'self'; script-src 'self'")
 	for _, m := range inlineScript.FindAllSubmatch(index, -1) {
 		sum := sha256.Sum256(m[1])
-		hashes = append(hashes, "'sha256-"+base64.StdEncoding.EncodeToString(sum[:])+"'")
-	}
-	var b bytes.Buffer
-	b.WriteString("default-src 'self'; script-src 'self'")
-	for _, h := range hashes {
-		b.WriteString(" " + h)
+		b.WriteString(" 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'")
 	}
 	b.WriteString("; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; ")
 	b.WriteString("object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")

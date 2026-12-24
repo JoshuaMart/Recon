@@ -1,5 +1,7 @@
 -- UpsertAsset creates an asset or, when it exists, records the sighting and the
--- scope status in force now. old_scope_status is empty for a new asset.
+-- scope status in force now. old_scope_status is empty when the asset did not
+-- exist as the statement started: created here, or by a transaction this one
+-- waited for, which only inserted tells apart.
 -- name: UpsertAsset :one
 WITH old AS (
   SELECT a.scope_status FROM asset a
@@ -13,7 +15,7 @@ VALUES (sqlc.arg(program_id), sqlc.arg(kind), sqlc.arg(key), sqlc.arg(host), sql
 ON CONFLICT (program_id, kind, key) DO UPDATE
 SET last_seen = CASE WHEN sqlc.arg(sighting)::bool THEN GREATEST(asset.last_seen, EXCLUDED.last_seen) ELSE asset.last_seen END,
     scope_status = EXCLUDED.scope_status
-RETURNING asset.id, asset.first_seen, asset.scope_status, COALESCE((SELECT scope_status FROM old), '')::text AS old_scope_status;
+RETURNING asset.id, (asset.xmax = 0)::bool AS inserted, COALESCE((SELECT scope_status FROM old), '')::text AS old_scope_status;
 
 -- name: InsertAssetCurrent :exec
 INSERT INTO asset_current (asset_id, program_id, kind, key, host, port, scheme, scope_status, lifecycle, first_seen, last_seen, lifecycle_since)
@@ -60,11 +62,8 @@ WHERE asset_id = $1;
 UPDATE asset_current SET last_changed = sqlc.arg(now)::timestamptz WHERE asset_id = $1;
 
 -- name: ListProgramAssets :many
-SELECT id, kind, key, host, port, scheme, scope_status FROM asset WHERE program_id = $1 ORDER BY id;
+SELECT id, kind, key, host, port, scope_status FROM asset WHERE program_id = $1 ORDER BY id;
 
 -- name: SetAssetScope :exec
 WITH a AS (UPDATE asset SET scope_status = $2 WHERE asset.id = $1 RETURNING asset.id)
 UPDATE asset_current SET scope_status = $2 WHERE asset_id = $1;
-
--- name: CountWildcardAssets :one
-SELECT count(*)::int FROM asset WHERE wildcard_id = $1;

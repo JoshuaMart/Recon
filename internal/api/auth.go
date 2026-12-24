@@ -42,10 +42,23 @@ func NewAuth(apiKey, publicURL string) (*Auth, error) {
 	return &Auth{
 		apiKey:     []byte(apiKey),
 		signingKey: mac.Sum(nil),
-		origin:     u.Scheme + "://" + u.Host,
+		origin:     origin(u),
 		secure:     u.Scheme == "https",
 		now:        time.Now,
 	}, nil
+}
+
+// origin is a URL's origin as a browser writes it: in lower case, without the
+// default port. Any other spelling of public_url would refuse every write.
+func origin(u *url.URL) string {
+	host := strings.ToLower(u.Host)
+	switch u.Scheme {
+	case "https":
+		host = strings.TrimSuffix(host, ":443")
+	case "http":
+		host = strings.TrimSuffix(host, ":80")
+	}
+	return u.Scheme + "://" + host
 }
 
 func (a *Auth) keyMatches(k string) bool {

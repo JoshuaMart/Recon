@@ -5,6 +5,7 @@ web/build
 docs
 .git
 .env
-var/backups
+config.yml
+var
 # The image builds the interface itself: a local make ui must not leak in.
 internal/ui/dist

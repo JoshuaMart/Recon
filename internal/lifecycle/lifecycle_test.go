@@ -1,19 +1,21 @@
 package lifecycle
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
 
 var t0 = time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
 
-// run applies a sequence of (outcome, at) on one layer of an fqdn and returns
-// the states it went through.
-func run(start string, steps ...struct {
+type step struct {
 	outcome string
 	after   time.Duration
-},
-) []string {
+}
+
+// run applies steps on the dns layer of an fqdn and returns the states it went
+// through.
+func run(start string, steps ...step) []string {
 	state, l := start, Layer{}
 	var out []string
 	for _, s := range steps {
@@ -25,37 +27,34 @@ func run(start string, steps ...struct {
 	return out
 }
 
-type step = struct {
-	outcome string
-	after   time.Duration
-}
-
-func equal(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
-
 func TestTakenDownGoesFlappingThenInactive(t *testing.T) {
 	got := run(Active,
 		step{Fail, 0}, step{Fail, 15 * time.Minute}, step{Fail, 75 * time.Minute},
 		step{Fail, 7 * time.Hour}, step{Fail, 25 * time.Hour})
 	want := []string{Flapping, Flapping, Flapping, Flapping, Inactive}
-	if !equal(got, want) {
+	if !slices.Equal(got, want) {
 		t.Errorf("got %v, want %v", got, want)
 	}
 }
 
-func TestThreeFailuresInAnHourAreNotADeath(t *testing.T) {
-	got := run(Active, step{Fail, 0}, step{Fail, 15 * time.Minute}, step{Fail, time.Hour})
-	if got[2] != Flapping {
-		t.Errorf("got %v: the 24 h floor must hold", got)
+// Both conditions hold a death back: enough failures too soon, or enough time
+// with too few of them.
+func TestADeathNeedsThreeFailuresAndADay(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		steps []step
+		want  string
+	}{
+		{"three in an hour", []step{{Fail, 0}, {Fail, 15 * time.Minute}, {Fail, time.Hour}}, Flapping},
+		{"three, a minute short of a day", []step{{Fail, 0}, {Fail, time.Hour}, {Fail, 24*time.Hour - time.Minute}}, Flapping},
+		{"three over a day", []step{{Fail, 0}, {Fail, time.Hour}, {Fail, 24 * time.Hour}}, Inactive},
+		{"two in a month", []step{{Fail, 0}, {Fail, 30 * 24 * time.Hour}}, Flapping},
+		// The day counts from the first failure of this run of them.
+		{"a success in between starts over", []step{{Fail, 0}, {Fail, time.Hour}, {OK, 20 * time.Hour}, {Fail, 21 * time.Hour}, {Fail, 22 * time.Hour}, {Fail, 25 * time.Hour}}, Flapping},
+	} {
+		if got := run(Active, tc.steps...); got[len(got)-1] != tc.want {
+			t.Errorf("%s: %v, want %s", tc.name, got, tc.want)
+		}
 	}
 }
 
@@ -124,29 +123,45 @@ func TestInactiveRevivesOnSuccessOnly(t *testing.T) {
 	}
 }
 
-func TestReconNeverCountsTowardDeath(t *testing.T) {
-	l := Layer{}
-	for range 5 {
-		l = Apply(l, Fail, t0.Add(48*time.Hour), false)
+// A recon lists names it does not measure with care: it counts nothing, and
+// what answers it still clears the failures of the verifications.
+func TestAReconOnlyResets(t *testing.T) {
+	before := Layer{Informative: 2, NonInformative: 1, FirstFailure: &t0}
+	for _, outcome := range []string{Fail, Error} {
+		if got := Apply(before, outcome, t0.Add(48*time.Hour), false); got != before {
+			t.Errorf("a recon's %s moved the counters: %+v", outcome, got)
+		}
 	}
-	if l.Informative != 0 {
-		t.Errorf("a recon counted %d failures", l.Informative)
+	now := t0.Add(48 * time.Hour)
+	if got := Apply(before, OK, now, false); got.Informative != 0 || got.NonInformative != 0 || got.FirstFailure != nil || !got.LastOK.Equal(now) {
+		t.Errorf("a recon's ok left %+v", got)
+	}
+}
+
+// Three timeouts in a row make an asset unobservable. A refusal between them is
+// an answer: the run starts over.
+func TestAFailureEndsARunOfErrors(t *testing.T) {
+	l := Layer{}
+	for _, outcome := range []string{Error, Error, Fail, Error} {
+		l = Apply(l, outcome, t0, true)
+	}
+	if l.NonInformative != 1 || l.Informative != 1 {
+		t.Errorf("counters = %+v, want one of each", l)
 	}
 }
 
 func TestWorstLayerWins(t *testing.T) {
 	// Behind a CDN: dns and tcp answer, http says the origin is gone.
-	first := t0
 	layers := map[string]Layer{
 		"dns":  {LastOK: &t0},
 		"tcp":  {LastOK: &t0},
-		"http": {Informative: 3, FirstFailure: &first},
+		"http": {Informative: 3, FirstFailure: &t0},
 	}
 	if s := Verdict("service", Active, layers, true, t0.Add(25*time.Hour)); s != Inactive {
 		t.Errorf("got %s", s)
 	}
 	layers["http"] = Layer{}
-	layers["fingerprint"] = Layer{Informative: 9, FirstFailure: &first}
+	layers["fingerprint"] = Layer{Informative: 9, FirstFailure: &t0}
 	if s := Verdict("service", Active, layers, true, t0.Add(25*time.Hour)); s != Active {
 		t.Errorf("the fingerprint layer moved the asset to %s", s)
 	}

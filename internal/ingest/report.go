@@ -5,6 +5,7 @@
 package ingest
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -73,10 +74,9 @@ type Host struct {
 
 // CDN is a CDN or WAF determination on some of the host's addresses.
 type CDN struct {
-	Name        string   `json:"name"`
-	Type        string   `json:"type"`
-	Addresses   []string `json:"addresses"`
-	ScanLimited bool     `json:"scan_limited"`
+	Name        string `json:"name"`
+	Type        string `json:"type"`
+	ScanLimited bool   `json:"scan_limited"`
 }
 
 // Scan is what the port sweep attempted. Absent when the sweep did not run.
@@ -90,26 +90,22 @@ type Scan struct {
 
 // Port is one open port.
 type Port struct {
-	Port      int      `json:"port"`
-	Protocol  string   `json:"protocol"`
-	State     string   `json:"state"`
-	Addresses []string `json:"addresses"`
-	HTTP      *HTTP    `json:"http"`
+	Port     int    `json:"port"`
+	Protocol string `json:"protocol"`
+	State    string `json:"state"`
+	HTTP     *HTTP  `json:"http"`
 }
 
-// HTTP is the probe's answer on a port.
+// HTTP is the probe's answer on a port. Its "tech" is not read: technologies
+// come from the Fingerprinter.
 type HTTP struct {
-	URL                string   `json:"url"`
 	FinalURL           string   `json:"final_url"`
 	Scheme             string   `json:"scheme"`
 	StatusCode         int      `json:"status_code"`
 	Title              string   `json:"title"`
-	ContentLength      int64    `json:"content_length"`
-	ResponseTimeMS     int64    `json:"response_time_ms"`
 	Server             string   `json:"server"`
 	Redirects          []string `json:"redirects"`
 	RedirectUnfollowed bool     `json:"redirect_unfollowed"`
-	Tech               []string `json:"tech"` // ignored: technologies come from the Fingerprinter
 	TLS                *TLS     `json:"tls"`
 }
 
@@ -125,13 +121,38 @@ type TLS struct {
 // Parse decodes a report and refuses a schema major it was not written for.
 func Parse(raw []byte) (*Report, error) {
 	var r Report
-	if err := json.Unmarshal(raw, &r); err != nil {
+	if err := json.Unmarshal(dropNUL(raw), &r); err != nil {
 		return nil, fmt.Errorf("report: %w", err)
 	}
 	if !strings.HasPrefix(r.SchemaVersion, "1.") {
 		return nil, fmt.Errorf("report: schema_version %q is not 1.x", r.SchemaVersion)
 	}
 	return &r, nil
+}
+
+// dropNUL removes the escaped NULs of a JSON document, the only form it can
+// hold them in. PostgreSQL stores none in text or jsonb, so one in a page title
+// or a certificate would cost the whole report.
+func dropNUL(raw []byte) []byte {
+	nul := []byte(`\u0000`)
+	if !bytes.Contains(raw, nul) {
+		return raw
+	}
+	out := make([]byte, 0, len(raw))
+	for i := 0; i < len(raw); {
+		switch {
+		case bytes.HasPrefix(raw[i:], nul):
+			i += len(nul)
+		case raw[i] == '\\' && i+1 < len(raw):
+			// Another escape, taken whole: after \\ a u0000 is plain text.
+			out = append(out, raw[i], raw[i+1])
+			i += 2
+		default:
+			out = append(out, raw[i])
+			i++
+		}
+	}
+	return out
 }
 
 // Meta is what the run row keeps of a report: everything but the hosts.

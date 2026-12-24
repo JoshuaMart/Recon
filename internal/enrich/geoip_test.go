@@ -3,6 +3,7 @@ package enrich
 import (
 	"net/netip"
 	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -36,5 +37,19 @@ func TestMissingFilesDisableEnrichment(t *testing.T) {
 	}
 	if n := g.Lookup(netip.MustParseAddr("1.1.1.1")); n != (Network{}) {
 		t.Errorf("a nil GeoIP answered %+v", n)
+	}
+}
+
+// A file cut short by a download is told at startup, not taken for no file: the
+// ASN and country filters would silently match nothing.
+func TestADamagedFileIsAnError(t *testing.T) {
+	for _, name := range []string{"GeoLite2-ASN.mmdb", "GeoLite2-City.mmdb", "GeoLite2-Country.mmdb"} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("not a database"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if g, err := Open(dir); err == nil || g != nil {
+			t.Errorf("Open with a damaged %s = %v, %v; want an error", name, g, err)
+		}
 	}
 }

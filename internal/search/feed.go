@@ -2,10 +2,8 @@ package search
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -62,8 +60,11 @@ type FeedPage struct {
 
 const unseen = `ch.at > COALESCE(tr.seen_at, '-infinity') AND COALESCE(tr.state, 'new') <> 'ignored'`
 
-// feedWhere is the condition of a feed read, its args numbered from $1.
-func feedWhere(req FeedRequest) (Node, Compiled, error) {
+const feedFrom = From + `
+JOIN change ch ON ch.asset_id = ac.asset_id`
+
+// feedWhere is the condition of a feed read, refused as a search is.
+func feedWhere(ctx context.Context, db Querier, req FeedRequest) (Node, Compiled, error) {
 	n, err := Parse(req.Query)
 	if err != nil {
 		return nil, Compiled{}, err
@@ -76,43 +77,31 @@ func feedWhere(req FeedRequest) (Node, Compiled, error) {
 		c.Where = "(" + c.Where + ") AND " + unseen
 	}
 	if req.Run != nil {
-		c.Args = append(c.Args, *req.Run)
-		c.Where = "(" + c.Where + ") AND ch.run_id = $" + strconv.Itoa(len(c.Args))
+		c.Where = "(" + c.Where + ") AND ch.run_id = " + c.Args.Bind(*req.Run)
 	}
-	return n, c, nil
+	return n, c, checkRegexes(ctx, db, n)
 }
-
-const feedFrom = From + `
-JOIN change ch ON ch.asset_id = ac.asset_id`
 
 // Feed reads a page of changes, newest first.
 func Feed(ctx context.Context, db Querier, req FeedRequest) (FeedPage, error) {
-	req.Limit = min(max(req.Limit, 1), 500)
-	n, c, err := feedWhere(req)
+	req.Limit = pageLimit(req.Limit)
+	n, c, err := feedWhere(ctx, db, req)
 	if err != nil {
 		return FeedPage{}, err
 	}
-	if err := checkRegexes(ctx, db, n); err != nil {
-		return FeedPage{}, err
-	}
-	page := FeedPage{Changes: []FeedRow{}}
-	if n != nil {
-		page.Query = n.String()
-	}
-	args := c.Args
-	where := c.Where
+	page := FeedPage{Query: text(n), Changes: []FeedRow{}}
+	after := ""
 	if req.Cursor != "" {
-		at, id, ok := decodeFeedCursor(req.Cursor)
-		if !ok {
-			return FeedPage{}, ErrBadCursor
+		at, id, err := decodeCursor(feedCursor, req.Cursor, changeID)
+		if err != nil {
+			return FeedPage{}, err
 		}
-		args = append(args, at, id)
-		where += " AND (ch.at, ch.id) < ($" + strconv.Itoa(len(args)-1) + ", $" + strconv.Itoa(len(args)) + ")"
+		after = " AND (ch.at, ch.id) < (" + c.Args.Bind(at) + ", " + c.Args.Bind(id) + ")"
 	}
-	args = append(args, req.Limit+1)
-	rows, err := db.Query(ctx, `SELECT ch.id, ac.asset_id, ac.program_id, p.name, ac.kind, ac.key, ch.kind, ch.layer,
-  ch.before, ch.after, ch.run_id, ch.at, `+unseen+`
-FROM `+feedFrom+` WHERE `+where+` ORDER BY ch.at DESC, ch.id DESC LIMIT $`+strconv.Itoa(len(args)), args...)
+	sql := `SELECT ch.id, ac.asset_id, ac.program_id, p.name, ac.kind, ac.key, ch.kind, ch.layer,
+  ch.before, ch.after, ch.run_id, ch.at, ` + unseen + `
+FROM ` + feedFrom + ` WHERE ` + c.Where + after + ` ORDER BY ch.at DESC, ch.id DESC LIMIT ` + c.Args.Bind(req.Limit+1)
+	rows, err := db.Query(ctx, sql, c.Args...)
 	if err != nil {
 		return FeedPage{}, err
 	}
@@ -130,11 +119,13 @@ FROM `+feedFrom+` WHERE `+where+` ORDER BY ch.at DESC, ch.id DESC LIMIT $`+strco
 	}
 	if len(page.Changes) > req.Limit {
 		page.Changes = page.Changes[:req.Limit]
-		last := page.Changes[len(page.Changes)-1]
-		page.Next = encodeFeedCursor(last.At, last.ID)
+		last := page.Changes[req.Limit-1]
+		page.Next = encodeCursor(feedCursor, last.At, strconv.FormatInt(last.ID, 10))
 	}
 	return page, nil
 }
+
+func changeID(s string) (int64, error) { return strconv.ParseInt(s, 10, 64) }
 
 // MaxUnseen is where the unseen count stops counting: past it, the navigation
 // says "1000+".
@@ -153,44 +144,19 @@ func UnseenCount(ctx context.Context, db Querier) (int, error) {
 // opening each would, and returns how many assets that was.
 func MarkSeen(ctx context.Context, db Querier, req FeedRequest) (int, error) {
 	req.Unseen = true
-	n, c, err := feedWhere(req)
+	_, c, err := feedWhere(ctx, db, req)
 	if err != nil {
 		return 0, err
 	}
-	if err := checkRegexes(ctx, db, n); err != nil {
-		return 0, err
-	}
-	args := append(c.Args, req.Now)
-	now := "$" + strconv.Itoa(len(args))
-	rows, err := db.Query(ctx, `WITH t AS (SELECT DISTINCT ac.asset_id FROM `+feedFrom+` WHERE `+c.Where+`)
-INSERT INTO triage (asset_id, state, seen_at) SELECT asset_id, 'seen', `+now+`::timestamptz FROM t
+	sql := `WITH t AS (SELECT DISTINCT ac.asset_id FROM ` + feedFrom + ` WHERE ` + c.Where + `)
+INSERT INTO triage (asset_id, state, seen_at) SELECT asset_id, 'seen', ` + c.Args.Bind(req.Now) + `::timestamptz FROM t
 ON CONFLICT (asset_id) DO UPDATE SET seen_at = EXCLUDED.seen_at,
   state = CASE WHEN triage.state = 'new' THEN 'seen' ELSE triage.state END
-RETURNING asset_id`, args...)
+RETURNING asset_id`
+	rows, err := db.Query(ctx, sql, c.Args...)
 	if err != nil {
 		return 0, err
 	}
 	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 	return len(ids), err
-}
-
-func encodeFeedCursor(at time.Time, id int64) string {
-	return base64.RawURLEncoding.EncodeToString([]byte("feed|" + at.Format(time.RFC3339Nano) + "|" + strconv.FormatInt(id, 10)))
-}
-
-func decodeFeedCursor(s string) (time.Time, int64, bool) {
-	b, err := base64.RawURLEncoding.DecodeString(s)
-	if err != nil {
-		return time.Time{}, 0, false
-	}
-	parts := strings.Split(string(b), "|")
-	if len(parts) != 3 || parts[0] != "feed" {
-		return time.Time{}, 0, false
-	}
-	at, err := time.Parse(time.RFC3339Nano, parts[1])
-	if err != nil {
-		return time.Time{}, 0, false
-	}
-	id, err := strconv.ParseInt(parts[2], 10, 64)
-	return at, id, err == nil
 }

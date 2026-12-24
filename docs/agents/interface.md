@@ -64,13 +64,18 @@ The adapter and the rest of the SvelteKit configuration are in `vite.config.ts`:
 
 | Path | Holds |
 |---|---|
-| `src/routes/` | one folder per screen, its state and its own styles |
-| `src/lib/api.ts` | the only way to call the API |
+| `src/routes/` | one folder per screen: `+page.svelte` reads and writes, the components beside it are its blocks |
+| `src/lib/api.ts` | the only way to call the API, and what to say of a refusal (`message`) |
+| `src/lib/links.ts` | the address of a search, query strings, screenshot URLs |
 | `src/lib/types.ts` | the answers, written by hand: nothing checks them against Go |
 | `src/lib/query.ts` | splitting and editing a query as text |
+| `src/lib/change.ts` | a change and a lineage step as text, the kinds of change |
+| `src/lib/config.ts` | the groups of the Settings screen, Go durations as words |
+| `src/lib/recon.ts` | queuing a recon and saying what came of it |
 | `src/lib/unseen.svelte.ts` | the one state shared between screens, the unseen count |
 | `src/lib/components/` | what more than one screen uses, and the activity panel |
-| `src/app.css` | the colors, and the shared classes: `panel`, `btn`, `badge`, `chip`, `mono`, `num` |
+| `src/app.css` | the colors, and the shared classes: `panel`, `badge`, `chip`, `mono`, `num`, `small` |
+| `src/controls.css` | the shared controls: `btn`, `seg`, `input`, `select`, the focus ring |
 
 ## Conventions
 
@@ -82,21 +87,28 @@ The adapter and the rest of the SvelteKit configuration are in `vite.config.ts`:
 - What the user would want to bookmark is in the address: Search and Changes read their query from the URL
   and change it with `nav`. The filters of Programs, Wildcards and Runs are plain state, lost when leaving.
 - A read that a newer one may overtake takes a `ticket` and drops its answer when it is no longer the last
-  (Search, Changes).
+  (Search, Changes, and the pages with an ID in their address, which stay mounted from one ID to another).
 - After a write, load again rather than patching the local copy. The triage panel is the exception, its answer
   is the new row.
+- A checkbox or a list that writes on change is put back by hand when the write is refused: Svelte does not
+  touch it, since the stored value did not move.
+- `More` loads the next page as the bottom nears. **After a failure it waits for a click**: asking again at once
+  would loop on an API that is down. So `onmore` must reject, not swallow the error.
 - Data from a target is text. There is no `{@html}`, and there must be none.
 - One dark theme. A color is always paired with a word. Labels exist for screen readers (`sr-only`).
 
 ## Lists kept in step by hand
 
+`server.test.ts` reads both sides and fails when one of the lists below misses an entry. `types.ts` has no such
+guard.
+
 | In `web/` | Must follow |
 |---|---|
-| `quote` in `query.ts` | `quote` in `internal/search/parse.go`: a term is matched as text to know whether a facet is active |
-| `kinds` in `changes/+page.svelte` | `ChangeKinds` in `internal/search/feed.go` |
-| `facetOrder` in `+page.svelte` | `facets` in `internal/search/run.go`. A facet missing here is not shown |
-| `states` in the asset page | `triageStates` in `internal/api/assets.go` |
-| `groups` in `settings/+page.svelte` | the configuration. A setting missing here still shows, under Other |
+| `quote` in `query.ts` | `Quote` in `internal/search/ast.go`: a term is matched as text to know whether a facet is active |
+| `changeKinds` in `change.ts` | `ChangeKinds` in `internal/search/feed.go` |
+| `facetOrder` in `routes/Facets.svelte` | `facets` in `internal/search/facets.go`. A facet missing here is not shown |
+| `states` in `assets/[id]/TriagePanel.svelte` | `triageStates` in `internal/api/triage.go` |
+| `groups` in `config.ts` | the configuration. A setting missing here still shows, under Other |
 
 Build a term with `quote`, never by hand: a tag or a name with a space becomes two terms.
 
@@ -112,7 +124,10 @@ Build a term with `quote`, never by hand: a tag or a name with a space becomes t
 
 ## Tests
 
-`make ui-check` checks types and runs `src/lib/query.test.ts` with `node --test`, so with no dependency: how a
-query is cut, edited and corrected, and that `quote` prints like the Go one. The screens have no test. `internal/ui/ui_test.go` guards the fallback,
-the cache headers, the missing chunk, the hash of the boot script and the missing build, on a made up page
-and not on the real build.
+`make ui-check` checks types and runs `src/lib/*.test.ts` with `node --test`, so with no dependency: how a
+query is cut, edited and corrected, that `quote` prints like the Go one, how a change reads, the settings no
+group names, Go durations, ages and sizes, the address of a search, and that the lists copied from the server
+follow it. A module tested there cannot import `api.ts`, which needs
+SvelteKit. The screens have no test. `internal/ui/ui_test.go` guards the fallback,
+the cache headers, the missing chunk, the policy with the hash of the boot script and the missing build, on a
+made up page and not on the real build.

@@ -73,5 +73,4 @@ What to know before trusting an answer. These are accepted as they are; what sho
 | GeoLite2 files are neither downloaded nor refreshed | replace them, then restart |
 | Images follow moving tags and are not pulled by `make up` | see [Updating](../guide/operations.md#updating) |
 | A session cannot be revoked alone, and sign-in has no rate limit | a new API key ends them all |
-| `public_url` must be written as the browser writes it | with `:443` or a capital letter, the interface reads but cannot write |
 | Browsers can reach private addresses of the host's network | they are cut from Recon and its database only |

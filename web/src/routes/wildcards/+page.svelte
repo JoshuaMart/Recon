@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { api, ApiError, qs } from '#lib/api.ts';
-	import { ago, count, daysSince, label } from '#lib/format.ts';
+	import { api, message } from '#lib/api.ts';
+	import { ago, count, daysSince, label, plural } from '#lib/format.ts';
+	import { searchURL } from '#lib/links.ts';
+	import { queueRecon, scan } from '#lib/recon.ts';
 	import type { Run, Wildcard } from '#lib/types.ts';
 	import Combobox from '#lib/components/Combobox.svelte';
 
@@ -19,12 +21,13 @@
 	async function load() {
 		try {
 			const [w, r] = await Promise.all([
-				api.get<{ wildcards: Wildcard[] }>('/api/wildcards' + qs({ sort: 'oldest' })),
+				api.get<{ wildcards: Wildcard[] }>('/api/wildcards?sort=oldest'),
 				api.get<{ runs: Run[] }>('/api/runs')
 			]);
 			wildcards = w.wildcards;
 			runs = r.runs;
 			loaded = true;
+			error = '';
 		} catch (e) {
 			error = String(e);
 		}
@@ -48,7 +51,7 @@
 	const programOptions = $derived(
 		programs.map(([id, name]) => {
 			const n = wildcards.filter((w) => w.program_id === id).length;
-			return { value: id, label: name, hint: `${n} wildcard${n === 1 ? '' : 's'}` };
+			return { value: id, label: name, hint: `${n} ${plural(n, 'wildcard')}` };
 		})
 	);
 	const platforms = $derived([...new Set(wildcards.map((w) => w.platform ?? 'manual'))].sort());
@@ -67,17 +70,10 @@
 	const toScan = $derived(Math.min(Math.max(0, Math.floor(Number(oldest) || 0)), rows.filter((w) => !inFlight.has(w.id)).length));
 	const never = $derived(scoped.filter((w) => !w.last_recon_at).length);
 
-	const recon = (w: Wildcard) => api.post<{ queued: boolean; reason?: string }>(`/api/wildcards/${w.id}/recon`);
-
-	async function scan(w: Wildcard) {
+	async function scanOne(w: Wildcard) {
 		notice = '';
-		try {
-			const r = await recon(w);
-			notice = r.queued ? `Recon queued on ${w.apex}.` : `${w.apex}: ${r.reason}.`;
-			await load();
-		} catch (err) {
-			notice = `${w.apex}: ${err instanceof ApiError ? err.message : String(err)}`;
-		}
+		notice = await scan(w);
+		await load();
 	}
 
 	// The oldest of what the table shows, whatever the filters: the button
@@ -89,8 +85,8 @@
 		try {
 			const picked = rows.filter((w) => !inFlight.has(w.id)).slice(0, toScan);
 			let n = 0;
-			for (const w of picked) if ((await recon(w)).queued) n++;
-			notice = n ? `${n} recon${n === 1 ? '' : 's'} queued, oldest first.` : 'Nothing queued: every wildcard shown is already running or queued.';
+			for (const w of picked) if ((await queueRecon(w)).queued) n++;
+			notice = n ? `${n} ${plural(n, 'recon')} queued, oldest first.` : 'Nothing queued: every wildcard shown is already running or queued.';
 			await load();
 		} catch (err) {
 			notice = String(err);
@@ -101,14 +97,17 @@
 
 	// The feed reads its apex set again every few minutes: the row says the
 	// switch at once, the coverage follows on the next load.
-	async function watch(w: Wildcard, on: boolean) {
+	async function watch(w: Wildcard, box: HTMLInputElement) {
+		const on = box.checked;
 		notice = '';
 		try {
 			await api.patch(`/api/wildcards/${w.id}`, { ct_watch: on });
 			w.ct_watch = on;
 			notice = on ? `CT feed on for ${w.apex}, within a few minutes.` : `CT feed off for ${w.apex}, within a few minutes.`;
 		} catch (err) {
-			notice = `${w.apex}: ${err instanceof ApiError ? err.message : String(err)}`;
+			notice = `${w.apex}: ${message(err)}`;
+			// Refused, the box goes back to what is stored.
+			box.checked = w.ct_watch;
 		}
 	}
 
@@ -126,7 +125,7 @@
 		<div>
 			<h1>Wildcards</h1>
 			<p class="num">
-				{count(scoped.length)} wildcards across {count(new Set(scoped.map((w) => w.program_id)).size)} programs · {count(never)} never scanned · {count(inFlight.size)} recon{inFlight.size === 1 ? '' : 's'} in flight
+				{count(scoped.length)} wildcards across {count(new Set(scoped.map((w) => w.program_id)).size)} programs · {count(never)} never scanned · {count(inFlight.size)} {plural(inFlight.size, 'recon')} in flight
 			</p>
 		</div>
 		<form class="oldest" onsubmit={scanOldest}>
@@ -177,7 +176,7 @@
 						<td><a class="plain" href="/programs/{w.program_id}">{w.program_name}</a></td>
 						<td class="num {tone(w)}" title={w.last_recon_at ?? ''}>{ago(w.last_recon_at)}</td>
 						<td class="num end">
-							{#if w.assets_found}<a class="plain" href={'/' + qs({ q: 'apex:' + w.apex, view: 'hosts' })}>{count(w.assets_found)}</a>{:else}—{/if}
+							{#if w.assets_found}<a class="plain" href={searchURL('apex:' + w.apex, 'hosts')}>{count(w.assets_found)}</a>{:else}—{/if}
 						</td>
 						<td class="muted">{label(w.auto_scan)}</td>
 						<td class="ct">
@@ -186,7 +185,7 @@
 								checked={w.ct_watch}
 								aria-label="Watch {w.apex} in the CT feed"
 								title={w.ct_watch ? 'Watched by the CT feed' : 'Off the CT feed: recon and verification go on'}
-								onchange={(e) => watch(w, e.currentTarget.checked)}
+								onchange={(e) => watch(w, e.currentTarget)}
 							/>
 							{#if !w.ct_watch}
 								<span class="muted">off</span>
@@ -194,7 +193,7 @@
 								<span class="muted">not watched</span>
 							{:else if w.ct.names}
 								<span class="num" title="Since {ago(w.ct.watched_since)}{w.ct.dropped ? `, ${count(w.ct.dropped)} held back by the hourly ceiling` : ''}">
-									{count(w.ct.names)} name{w.ct.names === 1 ? '' : 's'}, last {ago(w.ct.last_name_at)}
+									{count(w.ct.names)} {plural(w.ct.names, 'name')}, last {ago(w.ct.last_name_at)}
 								</span>
 								{#if w.ct.dropped}<span class="badge warn">{count(w.ct.dropped)} held back</span>{/if}
 							{:else if w.ct.wildcards}
@@ -207,7 +206,7 @@
 							{#if run}
 								<a class="running" href="/runs/{run.id}"><span class="dot" aria-hidden="true"></span>{run.state === 'running' ? 'Running' : 'Queued'}</a>
 							{:else}
-								<button class="btn btn-sm" type="button" aria-label="Scan {w.apex}" onclick={() => scan(w)}>Scan</button>
+								<button class="btn btn-sm" type="button" aria-label="Scan {w.apex}" onclick={() => scanOne(w)}>Scan</button>
 							{/if}
 						</td>
 					</tr>

@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/JoshuaMart/recon/internal/lifecycle"
+	"github.com/JoshuaMart/recon/internal/scope"
 	"github.com/JoshuaMart/recon/internal/store/sqlcgen"
 )
 
@@ -35,29 +36,9 @@ func (w *Writer) Settle(ctx context.Context, s Settle) (before, after string, er
 	if err != nil {
 		return "", "", err
 	}
-	rows, err := w.Q.GetLayers(ctx, s.ID)
+	layers, okNow, err := w.applyOutcomes(ctx, s)
 	if err != nil {
 		return "", "", err
-	}
-	layers := make(map[string]lifecycle.Layer, len(rows))
-	for _, r := range rows {
-		layers[r.Layer] = lifecycle.Layer{
-			Informative: int(r.InformativeFailures), NonInformative: int(r.NonInformativeFailures),
-			FirstFailure: r.FirstFailureAt, LastOK: r.LastOkAt,
-		}
-	}
-	okNow := false
-	for layer, outcome := range s.Outcomes {
-		l := lifecycle.Apply(layers[layer], outcome, w.Now, s.Verify)
-		layers[layer] = l
-		okNow = okNow || outcome == lifecycle.OK
-		if err := w.Q.PutLayer(ctx, sqlcgen.PutLayerParams{
-			AssetID: s.ID, Layer: layer,
-			InformativeFailures: int32(l.Informative), NonInformativeFailures: int32(l.NonInformative), //nolint:gosec // small counters
-			FirstFailureAt: l.FirstFailure, LastOkAt: l.LastOK, Now: w.Now,
-		}); err != nil {
-			return "", "", err
-		}
 	}
 
 	before = cur.Lifecycle
@@ -73,12 +54,62 @@ func (w *Writer) Settle(ctx context.Context, s Settle) (before, after string, er
 			return "", "", err
 		}
 	}
-
 	if s.Kind != KindFQDN || (!s.Verify && !s.New && before == after) {
 		return before, after, nil
 	}
-	if cur.ScopeStatus != "in_scope" || !w.ProgramActive {
-		return before, after, w.Q.SetSchedule(ctx, sqlcgen.SetScheduleParams{AssetID: s.ID, CheckedAt: &w.Now})
+	archived, err := w.schedule(ctx, s, cur, after, layers)
+	if err != nil {
+		return "", "", err
+	}
+	if archived {
+		after = lifecycle.Archived
+	}
+	return before, after, nil
+}
+
+// applyOutcomes updates the counters of the layers this pass measured. It
+// returns every layer of the asset, and whether one answered ok in this pass.
+func (w *Writer) applyOutcomes(ctx context.Context, s Settle) (layers map[string]lifecycle.Layer, okNow bool, err error) {
+	rows, err := w.Q.GetLayers(ctx, s.ID)
+	if err != nil {
+		return nil, false, err
+	}
+	layers = make(map[string]lifecycle.Layer, len(rows))
+	for _, r := range rows {
+		layers[r.Layer] = lifecycle.Layer{
+			Informative: int(r.InformativeFailures), NonInformative: int(r.NonInformativeFailures),
+			FirstFailure: r.FirstFailureAt, LastOK: r.LastOkAt,
+		}
+	}
+	for layer, outcome := range s.Outcomes {
+		l := lifecycle.Apply(layers[layer], outcome, w.Now, s.Verify)
+		layers[layer] = l
+		okNow = okNow || outcome == lifecycle.OK
+		if err := w.Q.PutLayer(ctx, sqlcgen.PutLayerParams{
+			AssetID: s.ID, Layer: layer,
+			InformativeFailures: int32(l.Informative), NonInformativeFailures: int32(l.NonInformative), //nolint:gosec // small counters
+			FirstFailureAt: l.FirstFailure, LastOkAt: l.LastOK, Now: w.Now,
+		}); err != nil {
+			return nil, false, err
+		}
+	}
+	return layers, okNow, nil
+}
+
+// schedule writes a host's next due dates. cur is the row before the pass and
+// state the lifecycle after it. It reports whether the host was archived, a
+// candidate at the end of its curve.
+func (w *Writer) schedule(ctx context.Context, s Settle, cur sqlcgen.AssetCurrent, state string, layers map[string]lifecycle.Layer) (archived bool, err error) {
+	if cur.ScopeStatus != scope.InScope || !w.ProgramActive {
+		return false, w.Q.SetSchedule(ctx, sqlcgen.SetScheduleParams{AssetID: s.ID, CheckedAt: &w.Now})
+	}
+	if s.Verify && len(s.Outcomes) == 0 && !s.New {
+		// Listed and not reached: nothing was measured, but the date of the
+		// stage that ran must move, or the host is due again at once.
+		resolve, full := w.cadences().Retry(s.Stage, cur.NextResolveAt, cur.NextFullAt, w.Now, w.rand())
+		return false, w.Q.SetSchedule(ctx, sqlcgen.SetScheduleParams{
+			AssetID: s.ID, NextResolveAt: resolve, NextFullAt: full, BackoffTier: cur.BackoffTier,
+		})
 	}
 	failing := map[string]bool{}
 	for name, l := range layers {
@@ -86,29 +117,20 @@ func (w *Writer) Settle(ctx context.Context, s Settle) (before, after string, er
 			failing[name] = true
 		}
 	}
-	if s.Verify && len(s.Outcomes) == 0 && !s.New {
-		// Listed and not reached: nothing was measured, but the date of the
-		// stage that ran must move, or the host is due again at once.
-		res, full := w.cadences().Retry(s.Stage, cur.NextResolveAt, cur.NextFullAt, w.Now, w.rand())
-		return before, after, w.Q.SetSchedule(ctx, sqlcgen.SetScheduleParams{
-			AssetID: s.ID, NextResolveAt: res, NextFullAt: full, BackoffTier: cur.BackoffTier,
-		})
-	}
 	tier := int(cur.BackoffTier)
-	if before != after {
+	if cur.Lifecycle != state {
 		tier = 0
 	}
 	plan := w.cadences().Schedule(lifecycle.Input{
-		State: after, Previous: before, Stage: s.Stage, Tier: tier, Failing: failing, FirstSeen: cur.FirstSeen,
+		State: state, Previous: cur.Lifecycle, Stage: s.Stage, Tier: tier, Failing: failing, FirstSeen: cur.FirstSeen,
 		NextResolve: cur.NextResolveAt, NextFull: cur.NextFullAt,
 	}, w.Now, w.rand())
 	if plan.Archive {
 		if err := w.SetLifecycle(ctx, s.ID, lifecycle.Archived); err != nil {
-			return "", "", err
+			return false, err
 		}
-		after = lifecycle.Archived
 	}
-	return before, after, w.Q.SetSchedule(ctx, sqlcgen.SetScheduleParams{
+	return plan.Archive, w.Q.SetSchedule(ctx, sqlcgen.SetScheduleParams{
 		AssetID: s.ID, NextResolveAt: plan.NextResolve, NextFullAt: plan.NextFull,
 		BackoffTier: int32(plan.Tier), CheckedAt: &w.Now, //nolint:gosec // bounded by the curve length
 	})

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { shotURL } from '#lib/api.ts';
+	import { shotURL } from '#lib/links.ts';
 
 	let { thumb, width = 168, alt = '' }: { thumb: string | null; width?: number; alt?: string } = $props();
 	let failed = $state(false);

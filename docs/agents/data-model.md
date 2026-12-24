@@ -101,7 +101,7 @@ this table for their filters.
 key, so pass it with the id.
 
 - There is **no default partition**: a write in a month without one fails. `EnsurePartitions` creates the
-  current month and the next two, at startup and daily.
+  current month and the next two, at startup and daily. The month is the UTC one, whatever the time it is given.
 - The bounds are dates read in the session's time zone. The database stays in UTC.
 - A test with a fixed clock must call `EnsurePartitions` for its own month.
 - Nothing is purged. The partitions exist so that a purge could be a `DROP TABLE`.
@@ -128,9 +128,14 @@ the schema from the same files, so a column exists in Go only once it is in a mi
 
 ## Tests
 
-`internal/store/store_integration_test.go` runs every migration up, down and up again on an empty database, and
-restores a backup. `storetest.New` gives any package a migrated PostgreSQL 18. `sqlc diff` in CI refuses stale
-generated code.
+| Guarded by | Invariant |
+|---|---|
+| `internal/store/store_integration_test.go` | the migrations down to nothing and up again, 00016 over existing rows |
+| `internal/store/partitions_integration_test.go` | the UTC month and the two after it, from any day |
+| `internal/store/backup_integration_test.go` | the backup script: a dump restores, a truncated or failed one costs nothing |
+| `internal/inventory/inventory_integration_test.go` | `asset` and `asset_current` agree |
 
-Not tested: a migration over existing rows, `EnsurePartitions` across a month, that `asset` and
-`asset_current` agree.
+`storetest.New` gives a test its own migrated PostgreSQL 18, copied from one container per package. To test a
+migration over rows, take one and go down to the version before it. `sqlc diff` in CI refuses stale generated code.
+
+Not tested: the other migrations that rewrite rows (00004, 00005, 00012).

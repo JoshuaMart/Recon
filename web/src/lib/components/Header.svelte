@@ -1,17 +1,11 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
+	import { dueRenders } from '#lib/format.ts';
+	import type { Health } from '#lib/types.ts';
 	import Activity from './Activity.svelte';
 	import Logo from './Logo.svelte';
 	import { refreshUnseen, unseen } from '#lib/unseen.svelte.ts';
-
-	interface Health {
-		status: string;
-		database?: string;
-		sync?: string;
-		render?: string;
-		render_queue?: Record<string, number>;
-	}
 
 	const links = [
 		{ href: '/', label: 'Search', match: (p: string) => p === '/' || p.startsWith('/assets') },
@@ -47,9 +41,7 @@
 	const current = (l: (typeof links)[number]) =>
 		l.match ? l.match(page.url.pathname) : page.url.pathname.startsWith(l.href);
 
-	const queued = $derived(
-		health?.render_queue ? Object.values(health.render_queue).reduce((a, b) => a + b, 0) : null
-	);
+	const queued = $derived(health?.render_queue ? dueRenders(health.render_queue) : null);
 	const summary = $derived.by(() => {
 		if (!health) return '';
 		if (health.status === 'unreachable') return 'Recon unreachable';

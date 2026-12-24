@@ -4,7 +4,7 @@ description: Scope rules, how they match, how the ScopesExtractor sync writes th
 
 # Scope
 
-`internal/scope`, and `Refresh` in `internal/inventory/declare.go`. What it is for:
+`internal/scope`, and `Refresh` in `internal/inventory/refresh.go`. What it is for:
 [Programs and scope](../guide/programs.md).
 
 ## Rules
@@ -18,7 +18,8 @@ and nothing else should:
 | `FromScopeValue` | a ScopesExtractor value and its type, matcher deduced | a reason, stored in `untracked_scope` |
 
 - `FromScopeValue` looks at the **type** first, against an allow list (`trackedTypes`). A type it does not
-  know is untracked, even if the value is a valid host.
+  know is untracked, even if the value is a valid host. So is a range of addresses (`10.0.0.1-10.0.0.9`): it is
+  neither a name nor a network.
 - A URL with neither path nor port becomes an `fqdn` rule, or a `cidr` one for an address. A path or a port
   without a scheme is read as `https://`.
 - What a rule means is never updated: an edit closes the row and opens another in the same transaction. Its note
@@ -41,7 +42,7 @@ beats an include, however specific.
 - `url_prefix` compares canonical URLs on a path segment boundary, scheme and port included: `/app` covers
   `/app/x`, not `/application`.
 - A `cidr` rule never looks at what a name resolves to. A host in an excluded network stays in scope.
-- `Exclusions` in `internal/runs/scheduler.go` hands FastRecon the `fqdn` and `apex` exclusions of the moment.
+- `exclusions` in `internal/runs/request.go` hands FastRecon the `fqdn` and `apex` exclusions of the moment.
   Hosts they cover never appear in a report.
 
 ## The sync
@@ -79,12 +80,12 @@ sequenceDiagram
   through their foreign keys. Keep the pass short: no network call inside.
 
 `scope` cannot import `inventory`, which depends on it: `Refresh` and `Reschedule` are injected by
-`cmd/recon/main.go`.
+`cmd/recon/serve.go`.
 
 ## Refresh
 
 **Every rule write must call `inventory.Refresh` in the same transaction**, or assets keep the status the old
-rules gave them. The callers are the sync, `openRule` and `patchRule` in `internal/api/programs.go`, and
+rules gave them. The callers are the sync, `openRule` and `patchRule` in `internal/api/rules.go`, and
 `RefreshAll` at startup, one transaction per program. It does, in order:
 
 1. declare what each include `fqdn` and `url_prefix` names, as candidates;
@@ -119,11 +120,12 @@ generated `OpenRule` directly.
 
 | Guarded by | Invariant |
 |---|---|
-| `classify_test.go` | label and segment boundaries, exclude first, what a `url_prefix` reaches |
+| `classify_test.go` | label and segment boundaries, exclude first, a network excluded inside another, what a `url_prefix` reaches |
 | `rule_test.go` | platform values to rules, the untracked reasons |
 | `scopesextractor_test.go` | an answer that cannot be trusted is refused |
-| `sync_integration_test.go` | idempotence, local rules kept, archive and return, the refusal |
-| `internal/runs/runs_integration_test.go` | `Refresh` declares and classifies, auto-scan queues once |
+| `sync_test.go` | entries gathered by program |
+| `sync_integration_test.go` | idempotence, local rules kept, the untracked list, archive and return, the refusal and what it counts |
+| `sync_wiring_integration_test.go` | with `Refresh` and `Reschedule` as `serve` wires them: scope, dates and recons follow a pass. A failed pass changes nothing, two at once |
+| `internal/inventory/refresh_integration_test.go` | what `Refresh` declares, dates that move with the rules, whose auto-scan setting wins, `RefreshAll` queues nothing, `SyncSchedule` over a pause and a return |
 
-Not tested: a `cidr` exclusion, the sync with its `Refresh` and `Reschedule` wired, `RefreshAll`, two passes at
-once, a value leaving the untracked list.
+Not tested: a rule committed between the last read of an ingestion and its commit.

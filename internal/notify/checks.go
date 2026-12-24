@@ -2,10 +2,13 @@ package notify
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"syscall"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/JoshuaMart/recon/internal/store/sqlcgen"
 )
@@ -36,8 +39,11 @@ func HTTPCheck(component, url string) Check {
 func SyncCheck(q *sqlcgen.Queries) Check {
 	return Check{Component: "scope sync", Probe: func(ctx context.Context) (bool, string) {
 		st, err := q.GetSyncState(ctx)
-		if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
 			return true, "" // no pass yet: nothing to say
+		}
+		if err != nil {
+			return false, "its state cannot be read"
 		}
 		if st.LastErrorAt != nil && (st.LastSuccessAt == nil || st.LastErrorAt.After(*st.LastSuccessAt)) {
 			detail := "last pass failed"

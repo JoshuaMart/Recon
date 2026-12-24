@@ -18,6 +18,8 @@ every program hunted on, keeps it fresh, and makes it queryable through a filter
   the owner sees the difference, and `docs/roadmap/` for what is settled or found.
 - A structural decision goes into the docs first, then into code.
 - A test that does not contain the discriminating case measures nothing: check it fails without the fix.
+- A Go file stays under 400 lines and a function under 25 of cognitive complexity (the linter enforces both): split
+  by what the code does, not by size.
 - Configuration is read only in `internal/config` (the linter enforces it). `config.example.yml` lists
   every setting with its default (a test checks it).
 - SQL lives in `db/queries`. Run `make sqlc` after changing it or a migration, never edit

@@ -1,4 +1,5 @@
-COMPOSE := docker compose --env-file .env -f deploy/compose/compose.yaml
+RECON_COMPOSE ?= deploy/compose/compose.yaml
+COMPOSE := docker compose --env-file .env -f $(RECON_COMPOSE)
 # testcontainers does not read the Docker context, so hand it the active socket.
 DOCKER_HOST ?= $(shell docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null)
 export DOCKER_HOST
@@ -7,7 +8,7 @@ export DOCKER_HOST
 
 .PHONY: help
 help: ## List the targets
-	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-18s %s\n", $$1, $$2}'
+	@grep -E '^[a-z%-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-18s %s\n", $$1, $$2}'
 
 .env:
 	@echo "No .env: cp .env.example .env and fill it in" >&2; exit 1
@@ -34,17 +35,17 @@ migrate-status: ## Show applied migrations
 	$(COMPOSE) exec recon /recon migrate status
 
 .PHONY: backup
-backup: ## Dump the database now into var/backups
+backup: ## Dump the database now
 	$(COMPOSE) exec backup /backup.sh once
 
 .PHONY: restore-check
 restore-check: ## Restore the latest dump into a scratch database and check it
-	@latest=$$(ls -1t var/backups/recon-*.dump 2>/dev/null | head -1); \
-	  [ -n "$$latest" ] || { echo "no dump in var/backups, run make backup" >&2; exit 1; }; \
-	  $(COMPOSE) exec backup /backup.sh verify /backups/$$(basename $$latest)
+	@latest=$$($(COMPOSE) exec -T backup sh -c 'ls -1t /backups/recon-*.dump 2>/dev/null | head -1'); \
+	  [ -n "$$latest" ] || { echo "no dump found: is the stack up, and was one made?" >&2; exit 1; }; \
+	  $(COMPOSE) exec backup /backup.sh verify "$$latest"
 
 .PHONY: restore
-restore: ## Restore FILE (a name in var/backups) over the live database
+restore: ## Restore FILE (the name of a dump) over the live database
 	@[ -n "$(FILE)" ] || { echo "usage: make restore FILE=recon-....dump" >&2; exit 1; }
 	$(COMPOSE) stop recon
 	$(COMPOSE) exec backup /backup.sh restore /backups/$(FILE)
@@ -52,7 +53,11 @@ restore: ## Restore FILE (a name in var/backups) over the live database
 
 .PHONY: verify-isolation
 verify-isolation: ## Check the network isolation of the running stack
-	deploy/compose/verify-isolation.sh
+	RECON_COMPOSE=$(RECON_COMPOSE) deploy/compose/verify-isolation.sh
+
+# Any target above, on the production stack.
+prod-%: ## The same on the production stack: prod-backup, prod-restore-check, prod-restore...
+	@$(MAKE) $* RECON_COMPOSE=deploy/compose/compose.prod.yaml
 
 .PHONY: test
 test: ## Unit tests
@@ -73,8 +78,9 @@ sqlc: ## Regenerate the query code
 	sqlc generate
 
 .PHONY: sqlc-check
-sqlc-check: ## Fail if the generated query code is stale
+sqlc-check: ## Fail if the generated query code is stale or a query is invalid
 	sqlc diff
+	sqlc vet
 
 .PHONY: docs
 docs: ## Serve the design docs

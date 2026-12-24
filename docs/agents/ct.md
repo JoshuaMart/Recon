@@ -9,6 +9,9 @@ for: [Certificate Transparency](../guide/certificate-transparency.md).
 
 ## Reader and writer
 
+The reader is `stream.go` and `match.go`, the writer `writer.go`, behind the guards of `guard.go` and
+`cache.go`. `counters.go` holds what both count.
+
 ```mermaid
 flowchart LR
   WS[websocket] --> R[read: parse, match,<br/>count, in memory]
@@ -26,7 +29,8 @@ The writer also flushes and reloads, on a 30 second tick, so a reload lands up t
 `mu` guards everything the two share. It is never held during a query.
 
 A message over `maxMessage` is a read error: it closes the connection, which then reconnects. The backoff goes
-from 1 second to 1 minute, and starts over after a connection that lasted a minute.
+from 1 second to 1 minute, and starts over after a connection that lasted a minute. A feed that accepts a
+connection and does not answer is given up after `handshakeTimeout`.
 
 ## Matching
 
@@ -50,7 +54,7 @@ second one is a cache hit.
 - **The cache saves writes, it guarantees nothing.** The unique key on assets does.
 - **The ceiling is taken before the name is looked up, and given back for a known one** (`giveBack`): it
   bounds what a program gains. An excluded name keeps its place, since it is stored. The session counter
-  `matched` counts them all.
+  `matched` counts every name written.
 - The cache also holds the keys that count names per apex (`n|` and `w|` prefixes), separate from the claim
   keys (`p|`).
 
@@ -84,7 +88,7 @@ stateDiagram-v2
   lane --> [*]: archived at the end of its curve
 ```
 
-- **Entry works with verification off.** `enqueueCandidate` runs on every pass, and `candidate` runs are
+- **Entry works with verification off.** `enqueueDue` runs on every pass for the lane, and `candidate` runs are
   claimed on `serve` whatever the runner ([Runs](runs.md)).
 - **Counting is that of verification.** Ingestion treats a `candidate` run as a verification: explicit targets,
   failures count, due dates move.
@@ -94,7 +98,7 @@ stateDiagram-v2
 - **A pause clears the due dates, not the lane.** Once the program is active again, the host is due for a
   `resolve` within 15 minutes, at the start of its curve.
 
-`ctLane` (`scheduler.go`) enqueues the notification before the hosts leave, since `CTLiveServices` reads
+`ctLane` (`internal/runs/report.go`) enqueues the notification before the hosts leave, since `CTLiveServices` reads
 `ct_lane`. It keeps only services answering HTTP **and** seen since the run started: a service left from an
 earlier life of the name must not be announced.
 
@@ -115,8 +119,11 @@ earlier life of the name must not be announced.
 | File | Guards |
 |---|---|
 | `internal/ct/match_test.go` | label walk, wildcard names, message format |
-| `internal/ct/guard_test.go` | failed write retried, cache expiry and bound, overflow counted per name |
-| `internal/runs/ct_integration_test.go` | entry, ceiling, coverage, the lane with verification off up to the notification, an unreached host kept, known names, a rule and a pause between two reloads, the switch per wildcard |
+| `internal/ct/stream_test.go` | a silent feed is given up |
+| `internal/ct/guard_test.go` | failed write retried, cache expiry and bound, overflow and coverage counted per name |
+| `internal/ct/feed_integration_test.go` | what a name becomes: entry, exclusion, ceiling, revival, a living name left alone, a rule and a pause between two reloads, one failed write among several; coverage, the switch per wildcard, the reload |
+| `internal/ct/loop_integration_test.go` | the loop against a local websocket: bad messages, reconnection, sessions, dropped matches, message size, counters written at shutdown |
+| `internal/runs/ct_integration_test.go` | the lane with verification off up to the notification, an unreached host kept, a name that never answers |
 
-They call `Handle`, which matches and writes in one go. No test: `Loop`, `connect`, `read` and `write`, so
-reconnection, dropped matches and sessions are not covered.
+The two integration files of `internal/ct` share `newFeed`; `sees` goes through `Handle`, which matches and writes
+in one go. No test: the growth of the reconnection backoff, the writer's 30 second tick.

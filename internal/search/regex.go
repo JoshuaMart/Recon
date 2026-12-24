@@ -14,38 +14,38 @@ const badRegex = "2201B"
 // which checks them first, accepts some it does not. Without this the query is
 // a fault of the server, and an alert fails at each pass without a word.
 func checkRegexes(ctx context.Context, db Querier, n Node) error {
-	var err error
-	eachTerm(n, func(t Term) {
+	for _, t := range terms(n) {
 		for _, v := range t.Values {
-			if err != nil || !v.Regex {
+			if !v.Regex {
 				continue
 			}
-			rows, qerr := db.Query(ctx, `SELECT '' ~* $1`, v.Lit)
-			if qerr == nil {
+			rows, err := db.Query(ctx, `SELECT '' ~* $1`, v.Lit)
+			if err == nil {
 				rows.Close()
-				qerr = rows.Err()
+				err = rows.Err()
 			}
-			var pe *pgconn.PgError
-			if errors.As(qerr, &pe) && pe.Code == badRegex {
-				qerr = &QueryError{Kind: "bad_value", Field: t.Field, Detail: "PostgreSQL does not read /" + v.Lit + "/: " + pe.Message}
+			if pe, ok := errors.AsType[*pgconn.PgError](err); ok && pe.Code == badRegex {
+				return &QueryError{Kind: "bad_value", Field: t.Field, Detail: "PostgreSQL does not read /" + v.Lit + "/: " + pe.Message}
 			}
-			err = qerr
+			if err != nil {
+				return err
+			}
 		}
-	})
-	return err
+	}
+	return nil
 }
 
-func eachTerm(n Node, fn func(Term)) {
+// terms lists the terms of a query, those of has: left out.
+func terms(n Node) []Term {
 	switch v := n.(type) {
 	case And:
-		eachTerm(v.Left, fn)
-		eachTerm(v.Right, fn)
+		return append(terms(v.Left), terms(v.Right)...)
 	case Or:
-		eachTerm(v.Left, fn)
-		eachTerm(v.Right, fn)
+		return append(terms(v.Left), terms(v.Right)...)
 	case Not:
-		eachTerm(v.Node, fn)
+		return terms(v.Node)
 	case Term:
-		fn(v)
+		return []Term{v}
 	}
+	return nil
 }

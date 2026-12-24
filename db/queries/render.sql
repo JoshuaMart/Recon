@@ -15,7 +15,7 @@ WHERE ac.asset_id = sqlc.arg(asset_id) AND p.id = ac.program_id AND p.state = 'a
 
 -- One page of the due renders, in queue order.
 -- name: DueRenders :many
-SELECT ac.asset_id, ac.program_id, ac.kind, ac.key, ac.host, ac.port, ac.scheme, ac.render_priority, ac.next_render_at
+SELECT ac.asset_id, ac.program_id, ac.kind, ac.key, ac.host, ac.port, ac.scheme
 FROM asset_current ac JOIN program p ON p.id = ac.program_id
 WHERE ac.next_render_at <= sqlc.arg(now)::timestamptz AND p.state = 'active'
   AND ac.scope_status = 'in_scope' AND ac.lifecycle <> 'archived'
@@ -73,10 +73,9 @@ SET category = EXCLUDED.category, version_raw = EXCLUDED.version_raw, version = 
 -- name: LastScreenshot :one
 SELECT * FROM screenshot WHERE asset_id = $1 ORDER BY taken_at DESC, id DESC LIMIT 1;
 
--- name: InsertScreenshot :one
+-- name: InsertScreenshot :exec
 INSERT INTO screenshot (asset_id, key, thumb_key, phash, bytes, width, height, taken_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, sqlc.arg(now)::timestamptz)
-RETURNING *;
+VALUES ($1, $2, $3, $4, $5, $6, $7, sqlc.arg(now)::timestamptz);
 
 -- The screenshots of an asset beyond the newest n, to delete.
 -- name: ScreenshotsBeyond :many

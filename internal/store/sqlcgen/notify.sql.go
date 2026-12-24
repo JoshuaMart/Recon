@@ -105,6 +105,39 @@ func (q *Queries) AppendNotification(ctx context.Context, arg AppendNotification
 	return err
 }
 
+const claimNotification = `-- name: ClaimNotification :one
+UPDATE notification SET attempts = attempts + 1
+WHERE id = (
+  SELECT d.id FROM notification d WHERE d.sent_at IS NULL AND d.due_at <= $1::timestamptz
+  ORDER BY d.due_at, d.id LIMIT 1 FOR UPDATE SKIP LOCKED)
+RETURNING id, kind, group_key, title, items, total, link, created_at, due_at, sent_at, outcome, attempts, delivered, last_error
+`
+
+// The next due notification, counted as tried before it is sent: that closes it
+// to the events of its group (OpenNotification) while it is on its way. A row an
+// event is joining is locked: skipped, it is taken at the next pass, whole.
+func (q *Queries) ClaimNotification(ctx context.Context, now time.Time) (Notification, error) {
+	row := q.db.QueryRow(ctx, claimNotification, now)
+	var i Notification
+	err := row.Scan(
+		&i.ID,
+		&i.Kind,
+		&i.GroupKey,
+		&i.Title,
+		&i.Items,
+		&i.Total,
+		&i.Link,
+		&i.CreatedAt,
+		&i.DueAt,
+		&i.SentAt,
+		&i.Outcome,
+		&i.Attempts,
+		&i.Delivered,
+		&i.LastError,
+	)
+	return i, err
+}
+
 const dropMatches = `-- name: DropMatches :exec
 DELETE FROM saved_search_match WHERE saved_search_id = $1 AND NOT (asset_id = ANY($2::uuid[]))
 `
@@ -117,46 +150,6 @@ type DropMatchesParams struct {
 func (q *Queries) DropMatches(ctx context.Context, arg DropMatchesParams) error {
 	_, err := q.db.Exec(ctx, dropMatches, arg.SearchID, arg.Assets)
 	return err
-}
-
-const dueNotifications = `-- name: DueNotifications :many
-SELECT id, kind, group_key, title, items, total, link, created_at, due_at, sent_at, outcome, attempts, delivered, last_error FROM notification WHERE sent_at IS NULL AND due_at <= $1::timestamptz
-ORDER BY due_at, id LIMIT 20 FOR UPDATE SKIP LOCKED
-`
-
-func (q *Queries) DueNotifications(ctx context.Context, now time.Time) ([]Notification, error) {
-	rows, err := q.db.Query(ctx, dueNotifications, now)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []Notification
-	for rows.Next() {
-		var i Notification
-		if err := rows.Scan(
-			&i.ID,
-			&i.Kind,
-			&i.GroupKey,
-			&i.Title,
-			&i.Items,
-			&i.Total,
-			&i.Link,
-			&i.CreatedAt,
-			&i.DueAt,
-			&i.SentAt,
-			&i.Outcome,
-			&i.Attempts,
-			&i.Delivered,
-			&i.LastError,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
 }
 
 const failingComponents = `-- name: FailingComponents :many
@@ -247,16 +240,14 @@ func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotification
 }
 
 const matchLabels = `-- name: MatchLabels :many
-SELECT ac.asset_id, ac.kind, ac.key, ac.status_code, ac.title FROM asset_current ac WHERE ac.asset_id = ANY($1::uuid[])
+SELECT ac.key, ac.status_code, ac.title FROM asset_current ac WHERE ac.asset_id = ANY($1::uuid[])
 ORDER BY ac.key
 `
 
 type MatchLabelsRow struct {
-	AssetID    uuid.UUID `json:"asset_id"`
-	Kind       string    `json:"kind"`
-	Key        string    `json:"key"`
-	StatusCode *int32    `json:"status_code"`
-	Title      *string   `json:"title"`
+	Key        string  `json:"key"`
+	StatusCode *int32  `json:"status_code"`
+	Title      *string `json:"title"`
 }
 
 func (q *Queries) MatchLabels(ctx context.Context, assets []uuid.UUID) ([]MatchLabelsRow, error) {
@@ -268,13 +259,7 @@ func (q *Queries) MatchLabels(ctx context.Context, assets []uuid.UUID) ([]MatchL
 	var items []MatchLabelsRow
 	for rows.Next() {
 		var i MatchLabelsRow
-		if err := rows.Scan(
-			&i.AssetID,
-			&i.Kind,
-			&i.Key,
-			&i.StatusCode,
-			&i.Title,
-		); err != nil {
+		if err := rows.Scan(&i.Key, &i.StatusCode, &i.Title); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -301,7 +286,7 @@ func (q *Queries) NotificationDelivered(ctx context.Context, arg NotificationDel
 }
 
 const notificationRetry = `-- name: NotificationRetry :exec
-UPDATE notification SET due_at = $2::timestamptz, attempts = attempts + 1, last_error = $3
+UPDATE notification SET due_at = $2::timestamptz, last_error = $3
 WHERE id = $1
 `
 
@@ -317,7 +302,7 @@ func (q *Queries) NotificationRetry(ctx context.Context, arg NotificationRetryPa
 }
 
 const notificationSent = `-- name: NotificationSent :exec
-UPDATE notification SET sent_at = $3::timestamptz, outcome = $2, attempts = attempts + 1, last_error = $4
+UPDATE notification SET sent_at = $3::timestamptz, outcome = $2, last_error = $4
 WHERE id = $1
 `
 

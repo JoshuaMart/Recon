@@ -35,6 +35,7 @@ func Open(dir string) (*GeoIP, error) {
 	}
 	for _, name := range []string{"GeoLite2-City.mmdb", "GeoLite2-Country.mmdb"} {
 		if g.city, err = openIfPresent(filepath.Join(dir, name)); err != nil {
+			g.Close()
 			return nil, err
 		}
 		if g.city != nil {

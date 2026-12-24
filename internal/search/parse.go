@@ -7,109 +7,8 @@ import (
 	"fmt"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
-
-// Node is a query tree. String prints it back as text, canonical form.
-type Node interface {
-	String() string
-}
-
-// And is two nodes that both hold.
-type And struct{ Left, Right Node }
-
-// Or is two nodes of which one holds.
-type Or struct{ Left, Right Node }
-
-// Not negates a node.
-type Not struct{ Node Node }
-
-// Has is has:field.
-type Has struct{ Field string }
-
-// Term is field:values, OR between the values.
-type Term struct {
-	Field  string
-	Values []Value
-	// Versions is the @ constraint of a tech term, OR between them. Nil means
-	// no constraint, NoVersion means @?.
-	Versions  []Value
-	NoVersion bool
-}
-
-// Value is one value of a term.
-type Value struct {
-	Op     string // "", ">", ">=", "<", "<="
-	Lit    string
-	To     string // set for a range a..b
-	Regex  bool
-	Quoted bool
-}
-
-func (n And) String() string { return group(n.Left, false) + " " + group(n.Right, false) }
-func (n Or) String() string  { return n.Left.String() + " OR " + n.Right.String() }
-func (n Not) String() string { return "-" + group(n.Node, true) }
-func (n Has) String() string { return "has:" + n.Field }
-
-// group parenthesizes what would bind differently printed bare: an OR inside
-// an AND, and anything composite under a NOT.
-func group(n Node, underNot bool) string {
-	switch n.(type) {
-	case Or:
-		return "(" + n.String() + ")"
-	case And, Not:
-		if underNot {
-			return "(" + n.String() + ")"
-		}
-	}
-	return n.String()
-}
-
-func (t Term) String() string {
-	var b strings.Builder
-	b.WriteString(t.Field)
-	b.WriteByte(':')
-	for i, v := range t.Values {
-		if i > 0 {
-			b.WriteByte(',')
-		}
-		b.WriteString(v.String())
-	}
-	if t.NoVersion {
-		b.WriteString("@?")
-	}
-	for i, v := range t.Versions {
-		if i == 0 {
-			b.WriteByte('@')
-		} else {
-			b.WriteByte(',')
-		}
-		b.WriteString(v.String())
-	}
-	return b.String()
-}
-
-func (v Value) String() string {
-	switch {
-	case v.Regex:
-		return "/" + v.Lit + "/"
-	case v.To != "":
-		return quote(v.Lit) + ".." + quote(v.To)
-	}
-	return v.Op + quote(v.Lit)
-}
-
-// Quote prints a literal as the language reads it back.
-func Quote(s string) string { return quote(s) }
-
-// quote prints a literal, quoted when printed bare it would end early or read
-// as something else: a comparison, a regex, a range.
-func quote(s string) string {
-	if s == "" || strings.ContainsAny(s, " \t,()\"@") || strings.Contains(s, "..") ||
-		strings.HasPrefix(s, "<") || strings.HasPrefix(s, ">") || strings.HasPrefix(s, "/") {
-		return `"` + strings.ReplaceAll(strings.ReplaceAll(s, `\`, `\\`), `"`, `\"`) + `"`
-	}
-	return s
-}
 
 // SyntaxError points at where the query stopped making sense.
 type SyntaxError struct {
@@ -126,6 +25,9 @@ const maxQuery = 4096
 func Parse(q string) (Node, error) {
 	if len(q) > maxQuery {
 		return nil, &SyntaxError{0, "query longer than 4096 characters"}
+	}
+	if !utf8.ValidString(q) || strings.Contains(q, "\x00") {
+		return nil, &SyntaxError{0, "the query is not text"} // PostgreSQL would refuse it
 	}
 	p := &parser{src: q}
 	p.skip()
@@ -149,6 +51,9 @@ type parser struct {
 }
 
 func (p *parser) done() bool { return p.pos >= len(p.src) }
+
+// peek is the byte at the cursor, 0 at the end. Every byte the grammar knows is
+// ASCII, so it is never one inside a longer character.
 func (p *parser) peek() byte {
 	if p.done() {
 		return 0
@@ -156,9 +61,19 @@ func (p *parser) peek() byte {
 	return p.src[p.pos]
 }
 
+// space is the width of the space at the cursor, 0 when there is none. It reads
+// a whole character: some letters, à among them, hold a byte that is a space
+// when read alone.
+func (p *parser) space() int {
+	if r, n := utf8.DecodeRuneInString(p.src[p.pos:]); unicode.IsSpace(r) {
+		return n
+	}
+	return 0
+}
+
 func (p *parser) skip() {
-	for !p.done() && unicode.IsSpace(rune(p.src[p.pos])) {
-		p.pos++
+	for n := p.space(); n > 0; n = p.space() {
+		p.pos += n
 	}
 }
 
@@ -168,11 +83,12 @@ func (p *parser) errf(format string, a ...any) error {
 
 // keyword reports whether kw (OR, NOT) stands at the cursor as a word.
 func (p *parser) keyword(kw string) bool {
-	if !strings.HasPrefix(p.src[p.pos:], kw) {
+	rest, ok := strings.CutPrefix(p.src[p.pos:], kw)
+	if !ok {
 		return false
 	}
-	end := p.pos + len(kw)
-	return end == len(p.src) || unicode.IsSpace(rune(p.src[end])) || p.src[end] == '('
+	after := parser{src: rest}
+	return after.done() || after.space() > 0 || after.peek() == '('
 }
 
 func (p *parser) or() (Node, error) {
@@ -250,7 +166,7 @@ func (p *parser) atom() (Node, error) {
 
 func (p *parser) term() (Node, error) {
 	start := p.pos
-	for !p.done() && p.peek() != ':' && !unicode.IsSpace(rune(p.peek())) && p.peek() != ')' {
+	for !p.done() && p.peek() != ':' && p.space() == 0 && p.peek() != ')' {
 		p.pos++
 	}
 	field := strings.ToLower(p.src[start:p.pos])
@@ -304,28 +220,10 @@ func (p *parser) values(atStops bool) ([]Value, error) {
 }
 
 func (p *parser) value(atStops bool) (Value, error) {
-	var v Value
 	if p.peek() == '/' {
-		// The regex ends at the first slash not escaped: \/ is a slash inside
-		// it, which both Go's and PostgreSQL's regex read as a literal slash.
-		end := -1
-		for i := p.pos + 1; i < len(p.src); i++ {
-			if p.src[i] == '\\' {
-				i++
-				continue
-			}
-			if p.src[i] == '/' {
-				end = i
-				break
-			}
-		}
-		if end < 0 {
-			return v, p.errf("a regex is not closed")
-		}
-		v.Lit, v.Regex = p.src[p.pos+1:end], true
-		p.pos = end + 1
-		return v, nil
+		return p.regex()
 	}
+	var v Value
 	for _, op := range []string{">=", "<=", ">", "<"} {
 		if strings.HasPrefix(p.src[p.pos:], op) {
 			v.Op = op
@@ -333,57 +231,66 @@ func (p *parser) value(atStops bool) (Value, error) {
 			break
 		}
 	}
-	lit, quoted, err := p.literal(atStops)
-	if err != nil {
+	if p.peek() == '"' {
+		lit, err := p.quoted()
+		v.Lit = lit
 		return v, err
 	}
-	v.Lit, v.Quoted = lit, quoted
-	if v.Op == "" && !quoted {
-		if a, b, ok := strings.Cut(lit, ".."); ok && a != "" && b != "" {
-			v.Lit, v.To = a, b
-		}
-	}
-	if !quoted && strings.HasPrefix(p.src[p.pos:], "..") {
-		p.pos += 2
-		to, _, err := p.literal(atStops)
-		if err != nil {
-			return v, err
-		}
-		v.To = to
-	}
-	if v.Lit == "" && !quoted {
+	v.Lit = p.bare(atStops)
+	if v.Lit == "" {
 		return v, p.errf("a value is missing")
+	}
+	if v.Op == "" {
+		if from, to, ok := strings.Cut(v.Lit, ".."); ok && from != "" && to != "" {
+			v.Lit, v.To = from, to
+		}
 	}
 	return v, nil
 }
 
-func (p *parser) literal(atStops bool) (string, bool, error) {
-	if p.peek() == '"' {
-		p.pos++
-		var b strings.Builder
-		for !p.done() {
-			c := p.peek()
-			switch {
-			case c == '\\' && p.pos+1 < len(p.src):
-				b.WriteByte(p.src[p.pos+1])
-				p.pos += 2
-				continue
-			case c == '"':
-				p.pos++
-				return b.String(), true, nil
-			}
-			b.WriteByte(c)
-			p.pos++
+// regex reads /re/. It ends at the first slash not escaped: \/ is a slash
+// inside it, which both Go's and PostgreSQL's regex read as a literal slash.
+func (p *parser) regex() (Value, error) {
+	for i := p.pos + 1; i < len(p.src); i++ {
+		switch p.src[i] {
+		case '\\':
+			i++
+		case '/':
+			v := Value{Lit: p.src[p.pos+1 : i], Regex: true}
+			p.pos = i + 1
+			return v, nil
 		}
-		return "", false, p.errf("a quote is not closed")
 	}
-	start := p.pos
-	for !p.done() {
+	return Value{}, p.errf("a regex is not closed")
+}
+
+// quoted reads a literal in quotes, where a backslash takes what follows it as
+// it is.
+func (p *parser) quoted() (string, error) {
+	var b strings.Builder
+	for p.pos++; !p.done(); p.pos++ {
 		c := p.peek()
-		if unicode.IsSpace(rune(c)) || c == ',' || c == ')' || c == '(' || (atStops && c == '@') {
+		if c == '"' {
+			p.pos++
+			return b.String(), nil
+		}
+		if c == '\\' && p.pos+1 < len(p.src) {
+			p.pos++
+			c = p.peek()
+		}
+		b.WriteByte(c)
+	}
+	return "", p.errf("a quote is not closed")
+}
+
+// bare reads a literal up to what ends it.
+func (p *parser) bare(atStops bool) string {
+	start := p.pos
+	for !p.done() && p.space() == 0 {
+		if c := p.peek(); c == ',' || c == ')' || c == '(' || (atStops && c == '@') {
 			break
 		}
 		p.pos++
 	}
-	return p.src[start:p.pos], false, nil
+	return p.src[start:p.pos]
 }

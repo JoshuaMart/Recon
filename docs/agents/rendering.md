@@ -19,7 +19,8 @@ flowchart LR
 ```
 
 `internal/fingerprint` is the client and the pure part (normalization, versions, images).
-`internal/render` holds the `Dispatcher` and the `Writer`.
+`internal/render` holds the `Dispatcher` (`dispatcher.go`, how a render ended in `outcome.go`, the renderer's
+version in `health.go`) and the `Writer` (`writer.go`, then `technologies.go`, `screenshots.go` and `current.go`).
 
 ## The due date is the queue
 
@@ -44,7 +45,7 @@ them due, and without it they would be rendered twice.
 |---|---|---|
 | `429` | `BusyError` | limit halved, pause of `Retry-After` × 0.5 to 1.5 (1 s when absent) |
 | `408`, `500` with `no responses received` or `navigating to` | `UnreachableError`, with a reason | written as an `error` outcome |
-| anything else, a client timeout included | plain error | 30 s pause, nothing written. The third in a row on one asset (`maxFaults`) puts that asset off instead (`Postpone`) |
+| anything else, a client timeout included | plain error | 30 s pause, nothing written. The third in a row on one asset (`maxFaults`) puts that asset off instead (`Postpone`). Any answer about the target ends the row |
 
 - Refusals received during a pause are one congestion event: the limit is halved once, not once per call.
 - The limit goes up by one every `raiseEvery` written results, never above `render.concurrency`.
@@ -56,7 +57,7 @@ them due, and without it they would be rendered twice.
 
 ## Writing a result
 
-`Writer.Result` prepares the image, then does everything else in one transaction:
+`Writer.Shot` prepares the image, then `Writer.Result` does everything else in one transaction:
 
 1. `Observe` the normalized data, deduplicated as any other layer.
 2. Replace the technologies, one change per difference. The first success (`last_render_at` empty) records
@@ -106,10 +107,11 @@ the other.
 - Keys are the SHA-256 of the re-encoded file, so services showing the same default page share one file.
 - Therefore **a render never deletes a file**, only rows beyond `screenshots.keep`. `CollectGarbage`, hourly
   in the dispatcher's loop, deletes files that no row names and older than an hour.
+- **Two renders can write one key at once**, so `Dir.Put` gives each its own temporary file.
 - That hour protects a file written before its transaction commits. A `Storage` must refresh the write time
   when it stores an existing key, as `Dir.Put` does.
 - `Dir` is the only `Storage`. The API serves a key only when a row names it, and serves none without
-  `render.url`, since `main.go` sets the storage with the dispatcher.
+  `render.url`, since `serve.go` sets the storage with the dispatcher.
 
 ## Pitfalls
 
@@ -117,6 +119,8 @@ the other.
   line and pauses every other render at each try.
 - **A result that cannot be written** is logged and stays due, without a pause: the target is rendered again
   on a following pass, 2 seconds later at best.
+- **PostgreSQL stores no NUL**, and a page can put one in its title: `Client.Scan` removes them from the whole
+  answer. Without it the result is one that cannot be written, and the target is rendered without end.
 - **`inactive` services are still rendered**, on the retry curve.
 - **Politeness is by name.** Many domains on one address are not held back.
 
@@ -124,11 +128,16 @@ the other.
 
 | Guarded | By |
 |---|---|
-| target or renderer, from real answers | `internal/fingerprint/client_test.go` |
-| volatile fields, versions, precision, major | `internal/fingerprint/normalize_test.go` |
-| same image, key traversal | `internal/fingerprint/screenshot_test.go` |
-| URL, politeness, retry curve | `internal/render/dispatcher_test.go` |
-| the whole path: dedup, 429, backoff, missing capture, redirect, major version, paging, garbage collection, a paused program, a failure between two renders, a page the renderer fails on | `internal/runs/render_integration_test.go` |
+| what is asked, target or renderer, from real answers, `Retry-After`, a NUL in an answer | `internal/fingerprint/client_test.go` |
+| volatile fields, order, versions, precision, major | `internal/fingerprint/normalize_test.go` |
+| same image, key traversal, listing, one key written twice, at once or later | `internal/fingerprint/screenshot_test.go` |
+| URL, politeness, retry curve; what search reads of a render | `internal/render/dispatcher_test.go`, `current_test.go` |
+| what may be rendered, the queue's order and paging, 429, the limit going back up, a renderer that is down, shutdown | `internal/render/dispatcher_integration_test.go` |
+| a page the renderer fails on, a result that cannot be written, the renderer's version | `internal/render/faults_integration_test.go` |
+| dedup, technology changes, a failure between two renders, backoff, missing capture, redirects | `internal/render/writer_integration_test.go` |
+| the cap on screenshots, garbage collection, files two services share | `internal/render/screenshots_integration_test.go` |
+| what gives a render its date: a recon, an answer that moved, a program paused and back | `internal/runs/render_integration_test.go` |
 
-No test covers the limit going back up, the priority order, or the cap on kept
-screenshots.
+`pass` in the fixture of `internal/render` waits for the renders it started, so its tests never sleep.
+
+No test: the hourly timer of the garbage collection.

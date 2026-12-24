@@ -144,40 +144,66 @@ func NewClient(url string, timeout time.Duration) *Client {
 const maxResult = 32 << 20
 
 // Scan renders one URL, with a screenshot.
-func (c *Client) Scan(ctx context.Context, url string) (*Result, []byte, error) {
-	body, _ := json.Marshal(map[string]any{"url": url, "options": map[string]any{"screenshot": true}})
+func (c *Client) Scan(ctx context.Context, url string) (*Result, error) {
+	body, err := json.Marshal(map[string]any{"url": url, "options": map[string]any{"screenshot": true}})
+	if err != nil {
+		return nil, err
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url+"/scan", bytes.NewReader(body))
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	res, err := c.http.Do(req)
 	if err != nil {
-		return nil, nil, fmt.Errorf("fingerprinter: %w", err)
+		return nil, fmt.Errorf("fingerprinter: %w", err)
 	}
 	defer res.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(res.Body, maxResult))
 	if err != nil {
-		return nil, nil, fmt.Errorf("fingerprinter: %w", err)
+		return nil, fmt.Errorf("fingerprinter: %w", err)
 	}
 	switch res.StatusCode {
 	case http.StatusOK:
 		var r Result
-		if err := json.Unmarshal(raw, &r); err != nil {
-			return nil, nil, fmt.Errorf("fingerprinter: decode: %w", err)
+		if err := json.Unmarshal(dropNUL(raw), &r); err != nil {
+			return nil, fmt.Errorf("fingerprinter: decode: %w", err)
 		}
-		return &r, raw, nil
+		return &r, nil
 	case http.StatusTooManyRequests:
 		secs, _ := strconv.Atoi(res.Header.Get("Retry-After"))
-		return nil, nil, &BusyError{RetryAfter: time.Duration(max(secs, 1)) * time.Second}
+		return nil, &BusyError{RetryAfter: time.Duration(max(secs, 1)) * time.Second}
 	case http.StatusRequestTimeout:
-		return nil, nil, &UnreachableError{Reason: "timeout"}
+		return nil, &UnreachableError{Reason: "timeout"}
 	case http.StatusInternalServerError:
 		if reason, ok := navError(raw); ok {
-			return nil, nil, &UnreachableError{Reason: reason}
+			return nil, &UnreachableError{Reason: reason}
 		}
 	}
-	return nil, nil, fmt.Errorf("fingerprinter: %s: %s", res.Status, strings.TrimSpace(string(raw[:min(len(raw), 300)])))
+	return nil, fmt.Errorf("fingerprinter: %s: %s", res.Status, strings.TrimSpace(string(raw[:min(len(raw), 300)])))
+}
+
+// dropNUL removes the NULs a JSON text escapes. A page can put one in its title,
+// and PostgreSQL stores none: its render could never be written.
+func dropNUL(raw []byte) []byte {
+	const nul = `\u0000`
+	if !bytes.Contains(raw, []byte(nul)) {
+		return raw
+	}
+	out := make([]byte, 0, len(raw))
+	for len(raw) > 0 {
+		n := 1
+		switch {
+		case bytes.HasPrefix(raw, []byte(nul)):
+			raw = raw[len(nul):]
+			continue
+		case raw[0] == '\\' && len(raw) > 1:
+			n = 2 // an escape is one thing: the second backslash of \\ starts none
+		}
+		out = append(out, raw[:n]...)
+		raw = raw[n:]
+	}
+	return out
 }
 
 // Health returns the service's version, or an error when it does not answer.

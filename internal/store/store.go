@@ -45,24 +45,22 @@ func (s *Store) Close() { s.Pool.Close() }
 // Ping reports whether the database answers.
 func (s *Store) Ping(ctx context.Context) error { return s.Pool.Ping(ctx) }
 
-// Migrator returns a goose provider over the embedded migrations. A session
-// advisory lock keeps two processes from migrating at once.
+// Migrator returns a goose provider over the embedded migrations, and the
+// handle it runs on, for the caller to close. A session advisory lock keeps two
+// processes from migrating at once.
 func (s *Store) Migrator() (*goose.Provider, *sql.DB, error) {
-	return NewMigrator(stdlib.OpenDBFromPool(s.Pool))
-}
-
-// NewMigrator builds the provider on an existing database/sql handle.
-func NewMigrator(sqlDB *sql.DB) (*goose.Provider, *sql.DB, error) {
 	migrations, err := fs.Sub(db.Migrations, "migrations")
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf("migrations: %w", err)
 	}
 	locker, err := lock.NewPostgresSessionLocker()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf("migrations: %w", err)
 	}
+	sqlDB := stdlib.OpenDBFromPool(s.Pool)
 	p, err := goose.NewProvider(goose.DialectPostgres, sqlDB, migrations, goose.WithSessionLocker(locker))
 	if err != nil {
+		sqlDB.Close()
 		return nil, nil, fmt.Errorf("migrations: %w", err)
 	}
 	return p, sqlDB, nil
@@ -91,12 +89,13 @@ var partitioned = []string{"observation", "change"}
 // two, so an incident at the end of a month does not stop ingestion.
 const partitionsAhead = 2
 
-// EnsurePartitions creates the monthly partitions from now's month to
-// partitionsAhead months later. It is idempotent.
+// EnsurePartitions creates the monthly partitions from now's month, in UTC like
+// every stored date, to partitionsAhead months later. It is idempotent.
 func (s *Store) EnsurePartitions(ctx context.Context, now time.Time) error {
+	now = now.UTC()
 	first := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
 	for _, table := range partitioned {
-		for i := 0; i <= partitionsAhead; i++ {
+		for i := range partitionsAhead + 1 {
 			if err := s.Q.EnsureMonthPartition(ctx, sqlcgen.EnsureMonthPartitionParams{
 				Parent: table, Month: first.AddDate(0, i, 0),
 			}); err != nil {

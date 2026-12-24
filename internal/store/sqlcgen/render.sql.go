@@ -36,7 +36,7 @@ func (q *Queries) DeleteTech(ctx context.Context, arg DeleteTechParams) error {
 }
 
 const dueRenders = `-- name: DueRenders :many
-SELECT ac.asset_id, ac.program_id, ac.kind, ac.key, ac.host, ac.port, ac.scheme, ac.render_priority, ac.next_render_at
+SELECT ac.asset_id, ac.program_id, ac.kind, ac.key, ac.host, ac.port, ac.scheme
 FROM asset_current ac JOIN program p ON p.id = ac.program_id
 WHERE ac.next_render_at <= $1::timestamptz AND p.state = 'active'
   AND ac.scope_status = 'in_scope' AND ac.lifecycle <> 'archived'
@@ -51,15 +51,13 @@ type DueRendersParams struct {
 }
 
 type DueRendersRow struct {
-	AssetID        uuid.UUID  `json:"asset_id"`
-	ProgramID      uuid.UUID  `json:"program_id"`
-	Kind           string     `json:"kind"`
-	Key            string     `json:"key"`
-	Host           string     `json:"host"`
-	Port           *int32     `json:"port"`
-	Scheme         *string    `json:"scheme"`
-	RenderPriority int16      `json:"render_priority"`
-	NextRenderAt   *time.Time `json:"next_render_at"`
+	AssetID   uuid.UUID `json:"asset_id"`
+	ProgramID uuid.UUID `json:"program_id"`
+	Kind      string    `json:"kind"`
+	Key       string    `json:"key"`
+	Host      string    `json:"host"`
+	Port      *int32    `json:"port"`
+	Scheme    *string   `json:"scheme"`
 }
 
 // One page of the due renders, in queue order.
@@ -80,8 +78,6 @@ func (q *Queries) DueRenders(ctx context.Context, arg DueRendersParams) ([]DueRe
 			&i.Host,
 			&i.Port,
 			&i.Scheme,
-			&i.RenderPriority,
-			&i.NextRenderAt,
 		); err != nil {
 			return nil, err
 		}
@@ -104,10 +100,9 @@ func (q *Queries) GetRenderVersion(ctx context.Context) (*string, error) {
 	return producer_version, err
 }
 
-const insertScreenshot = `-- name: InsertScreenshot :one
+const insertScreenshot = `-- name: InsertScreenshot :exec
 INSERT INTO screenshot (asset_id, key, thumb_key, phash, bytes, width, height, taken_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8::timestamptz)
-RETURNING id, asset_id, key, thumb_key, phash, bytes, width, height, taken_at
 `
 
 type InsertScreenshotParams struct {
@@ -121,8 +116,8 @@ type InsertScreenshotParams struct {
 	Now      time.Time `json:"now"`
 }
 
-func (q *Queries) InsertScreenshot(ctx context.Context, arg InsertScreenshotParams) (Screenshot, error) {
-	row := q.db.QueryRow(ctx, insertScreenshot,
+func (q *Queries) InsertScreenshot(ctx context.Context, arg InsertScreenshotParams) error {
+	_, err := q.db.Exec(ctx, insertScreenshot,
 		arg.AssetID,
 		arg.Key,
 		arg.ThumbKey,
@@ -132,19 +127,7 @@ func (q *Queries) InsertScreenshot(ctx context.Context, arg InsertScreenshotPara
 		arg.Height,
 		arg.Now,
 	)
-	var i Screenshot
-	err := row.Scan(
-		&i.ID,
-		&i.AssetID,
-		&i.Key,
-		&i.ThumbKey,
-		&i.Phash,
-		&i.Bytes,
-		&i.Width,
-		&i.Height,
-		&i.TakenAt,
-	)
-	return i, err
+	return err
 }
 
 const lastScreenshot = `-- name: LastScreenshot :one

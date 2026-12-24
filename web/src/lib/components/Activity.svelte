@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { api } from '#lib/api.ts';
-	import { ago, count, duration, label } from '#lib/format.ts';
+	import { ago, count, dueRenders, duration, label, plural } from '#lib/format.ts';
 
 	interface ActiveRun {
 		id: string;
@@ -55,11 +55,11 @@
 
 	const running = $derived(data?.runs.filter((r) => r.state === 'running') ?? []);
 	const waiting = $derived(data?.runs.filter((r) => r.state === 'queued') ?? []);
-	const queue = $derived(data?.renders.queue ? Object.values(data.renders.queue).reduce((a, b) => a + b, 0) : 0);
+	const queue = $derived(data?.renders.queue ? dueRenders(data.renders.queue) : 0);
 
 	function what(r: ActiveRun): string {
 		if (r.kind === 'recon') return `Recon *.${r.apex ?? '?'}`;
-		const n = `${count(r.targets)} host${r.targets === 1 ? '' : 's'}`;
+		const n = `${count(r.targets)} ${plural(r.targets, 'host')}`;
 		return r.kind === 'candidate' ? `CT candidates, ${n}` : `Verification, ${n}`;
 	}
 	const tone = (s: string | undefined) => (s === 'ok' ? 'ok' : s === 'disabled' || s === 'pending' ? '' : 'bad');
@@ -260,10 +260,6 @@
 		color: var(--muted);
 		overflow-wrap: anywhere;
 		margin: 2px 0 0;
-	}
-	.small {
-		font-size: 12px;
-		margin: 0;
 	}
 	p.small {
 		display: flex;

@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { onMount } from 'svelte';
-	import { api, ApiError } from '#lib/api.ts';
-	import { ago, count, label } from '#lib/format.ts';
+	import { api, message } from '#lib/api.ts';
+	import { ago, capitalize, count, label } from '#lib/format.ts';
 	import type { Program } from '#lib/types.ts';
 
 	interface Sync {
@@ -26,7 +26,9 @@
 		programs = (await api.get<{ programs: Program[] }>('/api/programs')).programs;
 		loaded = true;
 	}
-	onMount(load);
+	onMount(() => {
+		load().catch((e) => (notice = message(e)));
+	});
 
 	const rows = $derived(
 		programs
@@ -51,7 +53,7 @@
 			const p = await api.post<Program>('/api/programs', { name, ...(platform ? { platform } : {}) });
 			await goto(`/programs/${p.id}`);
 		} catch (err) {
-			error = err instanceof ApiError ? err.message : String(err);
+			error = message(err);
 		}
 	}
 
@@ -66,7 +68,7 @@
 				.join(', ');
 			await load();
 		} catch (err) {
-			notice = err instanceof ApiError ? err.message : String(err);
+			notice = message(err);
 		} finally {
 			syncing = false;
 		}
@@ -104,7 +106,7 @@
 	<div class="filters">
 		<div role="group" aria-label="State" class="seg-group">
 			{#each ['active', 'paused', 'archived', 'all'] as const as s (s)}
-				<button class="seg" type="button" aria-pressed={filter === s} onclick={() => (filter = s)}>{s === 'all' ? 'All' : label(s).replace(/^./, (c) => c.toUpperCase())}</button>
+				<button class="seg" type="button" aria-pressed={filter === s} onclick={() => (filter = s)}>{s === 'all' ? 'All' : capitalize(s)}</button>
 			{/each}
 		</div>
 		<label class="sr-only" for="find">Find a program</label>
@@ -171,10 +173,6 @@
 		gap: 4px;
 		font-size: 13px;
 		color: var(--muted);
-	}
-	.small {
-		font-size: 12px;
-		margin: 0;
 	}
 	table {
 		min-width: 760px;

@@ -25,13 +25,9 @@ type Request struct {
 	Timeout string   `json:"timeout,omitempty"`
 }
 
-// Errors a runner returns for the scheduler to act on.
-var (
-	// ErrBusy means the runner had no free instance: the run goes back to the queue.
-	ErrBusy = errors.New("runner busy")
-	// ErrRejected means the runner refused the request itself: retrying fails the same way.
-	ErrRejected = errors.New("run rejected")
-)
+// ErrBusy means the runner had no free instance: the run goes back to the
+// queue. Any other error fails it.
+var ErrBusy = errors.New("runner busy")
 
 // Runner executes one run and returns its report.
 type Runner interface {
@@ -43,12 +39,16 @@ type Serve struct {
 	url   string
 	token string
 	http  *http.Client
+	limit int64 // of a report, in bytes
 }
 
 // NewServe builds a runner for the instance at url. timeout is the run's own
 // budget; the HTTP call waits a margin longer for the report to arrive.
 func NewServe(url, token string, timeout time.Duration) *Serve {
-	return &Serve{url: strings.TrimSuffix(url, "/"), token: token, http: &http.Client{Timeout: timeout + 5*time.Minute}}
+	return &Serve{
+		url: strings.TrimSuffix(url, "/"), token: token, limit: maxReport,
+		http: &http.Client{Timeout: timeout + 5*time.Minute},
+	}
 }
 
 // maxReport bounds a report: a six-figure host count is tens of megabytes.
@@ -71,9 +71,12 @@ func (s *Serve) Run(ctx context.Context, req Request) ([]byte, error) {
 		return nil, fmt.Errorf("fastrecon: %w", err)
 	}
 	defer res.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(res.Body, maxReport))
+	raw, err := io.ReadAll(io.LimitReader(res.Body, s.limit+1))
 	if err != nil {
 		return nil, fmt.Errorf("fastrecon: reading the report: %w", err)
+	}
+	if int64(len(raw)) > s.limit {
+		return nil, fmt.Errorf("fastrecon: the report is larger than %d MB", s.limit>>20)
 	}
 	switch res.StatusCode {
 	case http.StatusOK:
@@ -81,11 +84,12 @@ func (s *Serve) Run(ctx context.Context, req Request) ([]byte, error) {
 	case http.StatusTooManyRequests:
 		return nil, ErrBusy
 	case http.StatusBadRequest:
-		return nil, fmt.Errorf("%w: %s", ErrRejected, snippet(raw))
+		return nil, fmt.Errorf("run rejected: %s", snippet(raw))
 	}
 	return nil, fmt.Errorf("fastrecon: %s: %s", res.Status, snippet(raw))
 }
 
+// snippet is what an error answer says: its message, or how it starts.
 func snippet(b []byte) string {
 	var e struct {
 		Error string `json:"error"`

@@ -5,12 +5,17 @@ linters:
     - bodyclose
     - errorlint
     - forbidigo
+    - gocognit
+    - gocritic
     - gosec
     - misspell
+    - modernize
     - noctx
+    - revive
     - rowserrcheck
     - sqlclosecheck
     - unconvert
+    - unparam
   settings:
     errcheck:
       exclude-functions:
@@ -20,6 +25,13 @@ linters:
       forbid:
         - pattern: ^os\.(Getenv|LookupEnv|Environ)$
           msg: read configuration through internal/config
+    gocognit:
+      min-complexity: 25
+    revive:
+      rules:
+        # Past this a file holds more than one thing: split it by what it does.
+        - name: file-length-limit
+          arguments: [{max: 400}]
     gosec:
       excludes:
         - G104 # unhandled errors are errcheck's job
@@ -29,7 +41,7 @@ linters:
       - path: internal/config/
         linters: [forbidigo]
       - path: _test\.go
-        linters: [gosec]
+        linters: [gocognit, gosec, revive, unparam]
 
 formatters:
   enable:

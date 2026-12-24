@@ -58,6 +58,8 @@ prod() { docker compose --env-file .env -f deploy/compose/compose.prod.yaml "$@"
 prod up -d --build --wait
 ```
 
+With `make` on the host, `make prod-up` does the same, and every target for the stack has its `prod-` twin.
+
 Run one stack per host: both have the same project name, so the same volumes.
 
 ## Networks
@@ -85,11 +87,7 @@ flowchart LR
 ```
 
 The browsers run code written by targets, so they reach neither Recon nor the database. `make
-verify-isolation` checks it on the running local stack. In production:
-
-```sh
-RECON_COMPOSE=deploy/compose/compose.prod.yaml deploy/compose/verify-isolation.sh
-```
+verify-isolation` checks it on the running local stack, `make prod-verify-isolation` in production.
 
 ## Backups
 
@@ -100,9 +98,9 @@ every minute until the hour ends, and never replaces a good one.
 
 | To | Local | Production |
 |---|---|---|
-| dump now | `make backup` | `prod exec backup /backup.sh once` |
-| check a dump, in a scratch database | `make restore-check`, the latest one | `prod exec backup /backup.sh verify /backups/FILE` |
-| restore over the live database | `make restore FILE=recon-….dump` | `prod stop recon`, `prod exec backup /backup.sh restore /backups/FILE`, `prod start recon` |
+| dump now | `make backup` | `make prod-backup` |
+| check the latest dump, in a scratch database | `make restore-check` | `make prod-restore-check` |
+| restore over the live database | `make restore FILE=recon-….dump` | `make prod-restore FILE=recon-….dump` |
 
 A restore that fails leaves the database as it was, and Recon stopped: start it again. Check a dump from time to time: it is
 the only proof that it can be restored.

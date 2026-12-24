@@ -14,11 +14,13 @@ import (
 )
 
 // idn maps a Unicode name to punycode without the strict hostname grammar:
-// underscore labels (_dmarc, _domainkey) are real and must survive.
-var idn = idna.New(idna.MapForLookup(), idna.Transitional(false), idna.StrictDomainName(false))
+// underscore labels (_dmarc, _domainkey) and hyphens in the third and fourth
+// places (r3---sn-x) are real and must survive.
+var idn = idna.New(idna.MapForLookup(), idna.Transitional(false), idna.StrictDomainName(false), idna.CheckHyphens(false))
 
 // FQDN returns the canonical form of a host name: lowercase, no trailing dot,
-// punycode. It refuses IP literals and single labels.
+// punycode. It refuses IP literals, single labels, and a last label that is a
+// number: no TLD is one, and such a "name" is a mistyped address or a range.
 func FQDN(s string) (string, error) {
 	s = strings.TrimSpace(s)
 	s = strings.TrimSuffix(s, ".")
@@ -44,6 +46,9 @@ func FQDN(s string) (string, error) {
 		if err := checkLabel(l); err != nil {
 			return "", fmt.Errorf("%q: %w", s, err)
 		}
+	}
+	if strings.Trim(labels[len(labels)-1], "0123456789") == "" {
+		return "", fmt.Errorf("%q ends with a number", s)
 	}
 	return a, nil
 }
@@ -75,7 +80,8 @@ func Wildcard(s string) (string, error) {
 }
 
 // Prefix returns the canonical network of a CIDR or of a single address, which
-// becomes a /32 or a /128.
+// becomes a /32 or a /128. An IPv4-mapped address is the IPv4 machine, not a
+// second one.
 func Prefix(s string) (netip.Prefix, error) {
 	s = strings.TrimSpace(s)
 	if strings.Contains(s, "/") {
@@ -83,24 +89,18 @@ func Prefix(s string) (netip.Prefix, error) {
 		if err != nil {
 			return netip.Prefix{}, err
 		}
-		return unmap(p.Addr()).Prefix(p.Bits() - mappedBits(p.Addr()))
+		bits := p.Bits()
+		if p.Addr().Is4In6() {
+			bits -= 96
+		}
+		return p.Addr().Unmap().Prefix(bits)
 	}
 	a, err := netip.ParseAddr(s)
 	if err != nil {
 		return netip.Prefix{}, err
 	}
-	a = unmap(a)
+	a = a.Unmap()
 	return a.Prefix(a.BitLen())
-}
-
-// An IPv4-mapped address is the IPv4 machine, not a second one.
-func unmap(a netip.Addr) netip.Addr { return a.Unmap() }
-
-func mappedBits(a netip.Addr) int {
-	if a.Is4In6() {
-		return 96
-	}
-	return 0
 }
 
 // URL returns the canonical form of an http or https URL: lowercase scheme and
@@ -139,6 +139,9 @@ func URL(s string) (string, error) {
 
 func urlHost(h string) (string, error) {
 	if a, err := netip.ParseAddr(h); err == nil {
+		if a.Zone() != "" {
+			return "", fmt.Errorf("%q names an interface of this machine", h)
+		}
 		a = a.Unmap()
 		if a.Is6() {
 			return "[" + a.String() + "]", nil
@@ -148,13 +151,35 @@ func urlHost(h string) (string, error) {
 	return FQDN(h)
 }
 
+// Endpoint splits a canonical URL into its scheme, its host (an IPv6 address
+// without its brackets) and its port, the scheme's own when it names none.
+func Endpoint(canonical string) (scheme, host string, port int, err error) {
+	u, err := url.Parse(canonical)
+	if err != nil {
+		return "", "", 0, err
+	}
+	port = 443
+	if u.Scheme == "http" {
+		port = 80
+	}
+	if p := u.Port(); p != "" {
+		// 16 bits, what a port holds: past it, a later int32 would wrap.
+		n, err := strconv.ParseUint(p, 10, 16)
+		if err != nil {
+			return "", "", 0, err
+		}
+		port = int(n)
+	}
+	return u.Scheme, u.Hostname(), port, nil
+}
+
 // Path normalizes an escaped URL path: unreserved %XX decoded, other escapes
 // kept with uppercase hex (%2F is a slash inside a segment), repeated slashes
 // collapsed, dot segments resolved, case kept, trailing slash dropped except at
 // the root.
 func Path(escaped string) (string, error) {
 	var out []string
-	for _, seg := range strings.Split(escaped, "/") {
+	for seg := range strings.SplitSeq(escaped, "/") {
 		seg, err := normalizeEscapes(seg)
 		if err != nil {
 			return "", err

@@ -36,8 +36,8 @@ flowchart LR
 
 **A `GET` must therefore never write.** Nothing checks its origin.
 
-The comparison is on the exact string. A `public_url` with a default port (`https://host:443`) or a capital
-letter never equals what a browser sends: reads work, every write is a `403`.
+`origin` writes `public_url` as a browser does, in lower case and without the default port, since the comparison
+is on the exact string.
 
 ## Routes a job calls
 
@@ -52,17 +52,20 @@ purpose, the run and the expiry, with a key derived from the API key under anoth
 | the report cannot be read | `400`, and the run is closed as failed: FastRecon does not retry a refusal |
 | the body is over 64 MiB, or the read fails | `413`, and the run stays open |
 
-`main.go` always sets `RunJobs` and `RunTokens`, whatever `runner.provider`: a job started before a switch
+`serve.go` always sets `RunJobs` and `RunTokens`, whatever `runner.provider`: a job started before a switch
 back to `serve` still delivers. The rest of the contract is in [Runs](runs.md).
 
 ## Answers
 
 - An error goes through `writeError`: a stable `error` code and a `detail` for a human. The interface shows
-  `detail` as is. An unexpected error goes through `internal`, which logs it and answers without its text.
+  `detail` as is.
+- A step that says no returns a `refusal` (`refuse`, `badField`, `orNotFound` in `internal/api/respond.go`), and
+  the handler hands any error to `fail`: a refusal answers as it says, anything else is logged and is a `500`
+  without its text.
 - `searchError` adds `field`, `suggest` or `position`. A refused query is always a `400`: an empty page would
   read as an empty inventory.
 - What cannot be done is not an error: `queued: false` with a reason.
-- A nil slice encodes as `null`. Handlers replace it with an empty one before answering.
+- A nil slice encodes as `null`: pass it through `list` before answering.
 - `/api/health` is public: it gives states. Anything that says why goes in `/api/activity`.
 - A screenshot is served only when a row names its key, as a JPEG with `nosniff` and an empty CSP.
 
@@ -73,11 +76,12 @@ notifications, active runs. A new column in those tables is a new field of the A
 ## Writes
 
 - A write of more than one statement goes through `inTx`. The function returns the status and body, and they
-  are sent after the commit.
-- A handler that has already answered inside `inTx` returns `errHandled`: the transaction is rolled back and
-  nothing more is written.
+  are sent after the commit. An error, a refusal included, rolls back.
+- What must only happen after the commit goes after `inTx`, which reports it: `patchSavedSearch` asks for an
+  evaluation there, or the evaluator would not see the alert.
 - Read, change, write needs the row locked. `patchTriage`, `patchSavedSearch` and `patchProgram` do
-  it, the last one with `FOR NO KEY UPDATE`: `FOR UPDATE` would wait for a report being ingested.
+  it, the last one with `FOR NO KEY UPDATE`: `FOR UPDATE` would wait for a report being ingested. `patchRule`
+  does not: closing a rule already closed by another edit changes no row, which `endRule` answers with a `409`.
 - A rule write calls `inventory.Refresh` in the same transaction, a program state change calls
   `inventory.SyncSchedule`: scope and due dates never lag behind what the answer says.
 - `readJSON` refuses unknown fields and accepts an empty body. A field where `null` differs from absent is a
@@ -91,7 +95,7 @@ Both are keysets in base64, built in `internal/search`, and newest first:
 | Cursor | Ordered on | Refused when |
 |---|---|---|
 | search (`encodeCursor`) | first seen, asset id | it comes from another view |
-| feed (`encodeFeedCursor`) | change time, change id | it is not a feed cursor |
+| feed (the same, as `feed`) | change time, change id | it is not a feed cursor |
 
 A cursor does not hold the query: sent with another one, it silently skips. An offset would repeat or lose
 rows while scans insert.
@@ -106,7 +110,7 @@ that truncates the body of a `200`, and only the log says so.
 2. Write the handler as a method of `server`. Read ids with `pathID`: malformed and unknown both answer `404`.
 3. Register it with `authed` in `Handler`. A static segment beats a parameter, whatever the order.
 4. If it needs something new, add it to `Deps`, nil when not configured, and wire it in
-   `cmd/recon/main.go`.
+   `cmd/recon/serve.go`.
 5. Test it in the integration tests with `newClient`, including the refusal.
 6. Update the [guide](../guide/api.md), and `web/src/lib/types.ts` if the interface reads it.
 
@@ -115,15 +119,25 @@ Never add a `DELETE` on a program, a rule or an asset
 
 ## Tests
 
+`routes_test.go` reads the route table from the source of `server.go`. Three tests run over all of it, so a new
+route is covered without being named: keep registering routes in `Handler`, with a literal pattern.
+
 | Guarded | By |
 |---|---|
-| bearer, cookie, origin, tampering, expiry, key change | `auth_test.go` |
-| an unknown API path is a JSON 404, not the page | `server_test.go` |
+| every route but the public ones refuses a request without a credential, the API key does not open a job's routes | `server_test.go` |
+| no `GET` writes: each answers on a read-only database. A malformed id answers `404`, like an unknown one | `instance_integration_test.go` |
+| bearer, cookie, origin, tampering, expiry, key change, signing out | `auth_test.go` |
+| an unknown API path or method is a JSON `404`, a `500` keeps its reason for the log, each answer of a sync | `server_test.go` |
 | run tokens, their purpose, the `409` on a second copy | `internal/runs/token_test.go`, `internal/runs/jobs_integration_test.go` |
-| programs, rules, search, export, triage and program edits at once from two clients, a note edited, JSON columns | `programs_integration_test.go` |
-| saved searches, feed, mark as seen, probe, activity | `console_integration_test.go` |
+| health, activity, settings, empty lists that are not `null` | `instance_integration_test.go` |
+| programs and rules: refusals that change nothing, due dates that follow, two edits at once | `programs_integration_test.go`, `rules_integration_test.go` |
+| what is queued by a recon or by the N oldest, the run pages, the certificate feed per wildcard | `runs_integration_test.go` |
+| manual entry, probe and render with their reasons, screenshots and their headers, the asset page, pivots, triage | `assets_integration_test.go` |
+| refused queries, facets, paging with a cursor, the four exports | `search_integration_test.go` |
+| the feed, mark as seen, saved searches, an alert evaluated after its commit | `feed_integration_test.go` |
 
-Not covered: that every route but the public ones refuses a request without a credential (only
-`/api/activity` is tested), the screenshot route and its headers, `patchWildcard`, paging through a cursor
-over HTTP. `TestHealthRefusesOtherMethods` expects a `405`, on a handler built without authentication or
-interface: the real binary answers as described above.
+A new route that takes an id and reads its body first needs a valid body in
+`TestUnknownAndMalformedIDsAnswer404`.
+
+Not covered: the limit on a report (64 MiB), an export cut by a failure
+once it has started, `capped` on the unseen count.

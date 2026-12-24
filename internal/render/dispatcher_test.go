@@ -17,6 +17,8 @@ func TestTargetURL(t *testing.T) {
 		{Target{Kind: "service", Host: "a.example.com", Port: 8443, Scheme: "https"}, "https://a.example.com:8443/"},
 		{Target{Kind: "service", Host: "a.example.com", Port: 80}, "http://a.example.com/"},
 		{Target{Kind: "service", Host: "a.example.com", Port: 9000}, "https://a.example.com:9000/"},
+		{Target{Kind: "service", Host: "a.example.com", Port: 443, Scheme: "http"}, "http://a.example.com:443/"},
+		{Target{Kind: "service", Host: "2001:db8::1", Port: 8443, Scheme: "https"}, "https://[2001:db8::1]:8443/"},
 		{Target{Kind: "url", Key: "https://a.example.com/app", Host: "a.example.com", Port: 443}, "https://a.example.com/app"},
 	} {
 		if got := tc.t.URL(); got != tc.want {

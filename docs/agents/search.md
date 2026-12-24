@@ -24,8 +24,11 @@ flowchart LR
 | A query from a user fails as `*SyntaxError`, `*QueryError` or `ErrBadCursor`, which the API answers as `400`. Any other error is a `500` | `searchError` in `internal/api/search.go` |
 | Every value is a bind parameter. Only column expressions from the registry reach the SQL text | `compiler.arg` |
 | A compiled condition is written over the aliases of `From`: `ac`, `p`, `a`, `tr` | `compile.go` |
-| Arguments are numbered from `$1` by the compiler. Callers append theirs after, and count from `len(args)` | `Search`, `feedWhere` |
-| `String()` prints what `Parse` reads back with the same meaning | `quote` in `parse.go` |
+| Arguments are numbered from `$1`. Callers add theirs with `Args.Bind`, in a statement before the one that passes both the text and the arguments | `compile.go` |
+| `String()` prints what `Parse` reads back with the same meaning | `Quote` in `ast.go` |
+
+`run.go` holds what every read shares (`prepare`, `checked`) and `Search`. Each other read has its file:
+`facets.go`, `export.go`, `matches.go`, `feed.go`. Conditions on values are in `values.go`, versions in `tech.go`.
 
 Use `Quote`, or build a `Term` and print it, to write a query from Go: facets, pivots and the certificate
 notification do. `quote` in `web/src/lib/query.ts` is a copy of the same rule: change both.
@@ -76,8 +79,8 @@ for the feed.
 
 `Feed` is the same compiler over the same `From`, joined to `change`. `change:` is not in the registry: it
 only compiles with `feed` set, so a search refuses it instead of ignoring it, and `/api/search/fields` does
-not list it. A new kind of change is added to `ChangeKinds`, and to the list in
-`web/src/routes/changes/+page.svelte`.
+not list it. A new kind of change is added to `ChangeKinds`, and to `changeKinds` in
+`web/src/lib/change.ts`.
 
 The other terms filter on the **asset as it is now**, not as it was at the time of the change.
 
@@ -97,15 +100,18 @@ pass to pass, and read as assets entering.
 1. A column in a migration, its producer's query, then `make sqlc`.
 2. A line in `fields.go`, with a `Doc` and an `Example`. The API and the interface's panel follow.
 3. `hasFields`, if `has:` should accept it: it is a separate map.
-4. For a new `Kind`, a branch in `compiler.term`. Without one the field fails at run time, not at build time.
+4. For a new `Kind`, a branch in `compiler.value`. Without one the field fails at run time, not at build time.
 5. The table of `docs/guide/search.md`, with an example that runs.
-6. A case in `TestPageExamples`, on an asset that has the value and one that has none.
+6. Its value on the asset of `TestEveryFieldReadsItsColumn`, which runs the `Example` against it.
 
 ## Pitfalls
 
 - **A regular expression is checked by Go, then by PostgreSQL** (`checkRegexes`), which runs it: `(?i:x)` passes
   the first and not the second. The dialects still differ on what both accept: `\b` is a word boundary in Go and
   a backspace in PostgreSQL. A new read of the language must call it, or a bad expression is a `500`.
+- **A query is read by character, not by byte**: `à` holds a byte that is a space in Latin-1. A query that is
+  not UTF-8, or holds a NUL, is refused by `Parse`, since PostgreSQL would.
+- **A facet must give a term the language takes**: a target can answer `999`, so a status class is any digit.
 - **A number is bounded by its column** (`integer`): past it, PostgreSQL refuses the parameter. `asn` is a
   `bigint`, since AS numbers go up to 4294967295.
 - **Most fields have no index.** Globs, `lower(column)` and `unnest` read the table. The GIN indexes on
@@ -118,12 +124,20 @@ pass to pass, and read as assets entering.
 
 ## Tests
 
-- `parse_test.go`: printing back, precedence, quoting.
-- `search_integration_test.go`: the version table row by row, examples against a known inventory, cursors,
-  negated kinds, folding. `TestEveryQueryOnThePageRuns` runs the guide page: every inline code span holding
-  a field and a value, and the lines of the first code block. That block must stay the first one, and
-  without a language. An example that must fail goes in a labelled block, and a colon in the prose between two
-  code spans of one line is read as a query.
-- `internal/api`: the routes, export formats, `change:` refused outside the feed, marking as seen.
-- No test: facets and exports in the hosts view, paging through the feed, ignored assets left out of the
-  unseen ones.
+| Guarded | By |
+|---|---|
+| printing back to the same tree, precedence, quoting, spaces and accents, where an error points | `parse_test.go` |
+| ages past what a duration holds | `compile_test.go` |
+| every field and `has:` on its own column, their negations, dates, networks, LIKE's wildcards | `fields_integration_test.go` |
+| the version table row by row, examples against a known inventory, refusals | `language_integration_test.go` |
+| paging, cursors, negated kinds, folding, facets against what their terms select, exports, matches | `views_integration_test.go` |
+| the feed's paging, run and `change:`, unseen, marking as seen | `feed_integration_test.go` |
+| the routes, export formats, `change:` refused outside the feed | `internal/api` |
+
+- **`TestEveryFieldReadsItsColumn` runs the `Example` of every field** on one asset that has everything and
+  two that have nothing, empty or never measured: a new field needs its value there.
+- **`TestEveryQueryOnThePageRuns` runs the guide page**: every inline code span holding a field and a value,
+  and the lines of the first code block. That block must stay the first one, and without a language. An
+  example that must fail goes in a labelled block, and a colon in the prose between two code spans of one line
+  is read as a query.
+- No test: the cap on exports.

@@ -1,3 +1,5 @@
+import type { Config } from './config.ts';
+
 export interface Row {
 	asset_id: string;
 	program_id: string;
@@ -155,4 +157,89 @@ export interface Notification {
 	outcome: string | null;
 	attempts: number;
 	last_error: string | null;
+}
+
+export interface Health {
+	status: string;
+	version?: string;
+	database?: string;
+	sync?: string;
+	render?: string;
+	ct?: string;
+	render_queue?: Record<string, number>;
+}
+
+export interface Tech {
+	name: string;
+	version?: string;
+	category?: string;
+	cpe?: string;
+	proof?: unknown;
+}
+
+export interface Pivot {
+	kind: string;
+	value: string;
+	others: number;
+	programs: number;
+	generic: boolean;
+	query: string;
+}
+
+/** An asset one level under another. */
+export interface Child {
+	asset_id: string;
+	kind: string;
+	key: string;
+	lifecycle: string;
+	status_code: number | null;
+	title: string | null;
+}
+
+/** The verification of one layer of an asset. */
+export interface Layer {
+	layer: string;
+	informative_failures: number;
+	non_informative_failures: number;
+	first_failure_at: string | null;
+	last_ok_at: string | null;
+	last_checked_at: string;
+}
+
+export interface Screenshot {
+	id: number;
+	url: string;
+	thumbnail_url: string;
+	width: number;
+	height: number;
+	taken_at: string;
+}
+
+export interface Asset {
+	asset: {
+		id: string;
+		program_id: string;
+		kind: string;
+		key: string;
+		parent_id: string | null;
+		discovery_source: string;
+		lineage: Record<string, unknown>[] | null;
+		scope: string;
+		first_seen: string;
+		last_seen: string;
+	};
+	current: Record<string, any>;
+	technologies: Tech[];
+	layers: Layer[];
+	pivots: Pivot[];
+	children: Child[];
+	triage: Triage;
+}
+
+/** A change as the history of one asset gives it. */
+export type AssetChange = Pick<Change, 'kind' | 'layer' | 'before' | 'after' | 'run_id' | 'at'>;
+
+export interface Settings {
+	config: Config;
+	screenshots: { count: number; bytes: number };
 }

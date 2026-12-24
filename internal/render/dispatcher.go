@@ -2,9 +2,7 @@ package render
 
 import (
 	"context"
-	"errors"
 	"log/slog"
-	"math/rand/v2"
 	"sync"
 	"time"
 
@@ -39,7 +37,7 @@ const (
 
 // Scanner is what the dispatcher needs from the Fingerprinter.
 type Scanner interface {
-	Scan(ctx context.Context, url string) (*fingerprint.Result, []byte, error)
+	Scan(ctx context.Context, url string) (*fingerprint.Result, error)
 	Health(ctx context.Context) (string, error)
 }
 
@@ -110,13 +108,7 @@ func (d *Dispatcher) Loop(ctx context.Context) {
 		}
 		if now := d.Writer.now(); now.Sub(lastGC) >= gcEvery {
 			lastGC = now
-			n, err := CollectGarbage(ctx, d.Writer.Store.Q, d.Writer.Storage, now)
-			switch {
-			case err != nil && ctx.Err() == nil:
-				d.Log.ErrorContext(ctx, "screenshot garbage collection", "err", err)
-			case n > 0:
-				d.Log.InfoContext(ctx, "screenshot files collected", "deleted", n)
-			}
+			d.collectGarbage(ctx, now)
 		}
 		select {
 		case <-ctx.Done():
@@ -124,6 +116,16 @@ func (d *Dispatcher) Loop(ctx context.Context) {
 			return
 		case <-t.C:
 		}
+	}
+}
+
+func (d *Dispatcher) collectGarbage(ctx context.Context, now time.Time) {
+	n, err := CollectGarbage(ctx, d.Writer.Store.Q, d.Writer.Storage, now)
+	if err != nil && ctx.Err() == nil {
+		d.Log.ErrorContext(ctx, "screenshot garbage collection", "err", err)
+	}
+	if n > 0 {
+		d.Log.InfoContext(ctx, "screenshot files collected", "deleted", n)
 	}
 }
 
@@ -139,8 +141,8 @@ func (d *Dispatcher) Pass(ctx context.Context) error {
 		return nil
 	}
 	if d.healthDue(now) {
-		if err := d.checkHealth(ctx, now); err != nil {
-			return nil //nolint:nilerr // a down renderer is a state, logged once by checkHealth
+		if up, err := d.checkHealth(ctx, now); err != nil || !up {
+			return err
 		}
 	}
 
@@ -165,36 +167,22 @@ func (d *Dispatcher) Pass(ctx context.Context) error {
 			}
 			t := Target{
 				AssetID: r.AssetID, ProgramID: r.ProgramID, Kind: r.Kind, Key: r.Key, Host: r.Host,
-				Port: int(deref(r.Port)), Scheme: derefS(r.Scheme),
+				Port: int(deref(r.Port)), Scheme: deref(r.Scheme),
 			}
 			if !d.claim(t) {
 				continue
 			}
 			free--
-			d.wg.Add(1)
-			go func() {
-				defer d.wg.Done()
+			d.wg.Go(func() {
 				defer d.release(t)
 				d.render(ctx, t)
-			}()
+			})
 		}
 		if len(due) < pageSize {
 			break
 		}
 	}
 	return nil
-}
-
-// healthDue says whether to ask the renderer how it is: once a minute while
-// it answers, every pass while it does not, so renders resume promptly.
-func (d *Dispatcher) healthDue(now time.Time) bool {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if d.healthy && now.Sub(d.lastHealth) < healthEvery {
-		return false
-	}
-	d.lastHealth = now
-	return true
 }
 
 func domainOf(host string) string {
@@ -222,135 +210,21 @@ func (d *Dispatcher) release(t Target) {
 	defer d.mu.Unlock()
 	delete(d.inflight, t.AssetID)
 	d.released[t.AssetID] = true
-	d.hosts[t.Host]--
-	d.domains[domainOf(t.Host)]--
+	less(d.hosts, t.Host)
+	less(d.domains, domainOf(t.Host))
 }
 
-func (d *Dispatcher) render(ctx context.Context, t Target) {
-	res, _, err := d.Scanner.Scan(ctx, t.URL())
-	var busy *fingerprint.BusyError
-	switch {
-	case errors.As(err, &busy):
-		// The service was busy: nothing is written, the asset stays due, and
-		// the refused callers do not come back together.
-		d.mu.Lock()
-		// Renders refused together are one congestion event: halve once,
-		// not once per refused call.
-		if now := d.Writer.now(); !now.Before(d.paused) {
-			d.limit = max(1, d.limit/2)
-			d.successes = 0
-			wait := time.Duration(float64(busy.RetryAfter) * (0.5 + rand.Float64())) //nolint:gosec // jitter
-			d.paused = now.Add(wait)
-		}
-		d.mu.Unlock()
-		return
-	case errors.Is(err, fingerprint.ErrUnreachable):
-		if err := d.Writer.Unreachable(context.WithoutCancel(ctx), t, fingerprint.Reason(err)); err != nil {
-			d.Log.ErrorContext(ctx, "render: writing an unreachable target", "asset", t.AssetID, "err", err)
-		}
-		return
-	case err != nil:
-		if ctx.Err() != nil {
-			return
-		}
-		d.mu.Lock()
-		d.faults[t.AssetID]++
-		stuck := d.faults[t.AssetID] >= maxFaults
-		if stuck {
-			delete(d.faults, t.AssetID)
-		} else {
-			d.paused = d.Writer.now().Add(faultPause)
-		}
-		d.mu.Unlock()
-		if !stuck {
-			d.Log.WarnContext(ctx, "render failed, pausing", "url", t.URL(), "err", err)
-			return
-		}
-		// Always the same page: it is what the renderer fails on, and first in
-		// line it would pause every other render, forever.
-		d.Log.WarnContext(ctx, "render failed again, put off", "url", t.URL(), "err", err)
-		if err := d.Writer.Postpone(context.WithoutCancel(ctx), t); err != nil {
-			d.Log.ErrorContext(ctx, "render: putting off", "asset", t.AssetID, "err", err)
-		}
-		return
+// less takes one off a count, and forgets a name that has none left.
+func less(counts map[string]int, name string) {
+	if counts[name]--; counts[name] <= 0 {
+		delete(counts, name)
 	}
-	d.mu.Lock()
-	delete(d.faults, t.AssetID)
-	d.mu.Unlock()
-	out, err := d.Writer.Result(context.WithoutCancel(ctx), t, res)
-	if err != nil {
-		d.Log.ErrorContext(ctx, "render: writing the result", "asset", t.AssetID, "err", err)
-		return
-	}
-	if out.ScreenshotError != nil {
-		d.Log.WarnContext(ctx, "render: unusable screenshot, render kept without it", "url", t.URL(), "err", out.ScreenshotError)
-	}
-	if d.OnWritten != nil {
-		d.OnWritten()
-	}
-	d.mu.Lock()
-	d.successes++
-	if d.successes%raiseEvery == 0 && d.limit < d.Max {
-		d.limit++
-	}
-	d.mu.Unlock()
 }
 
-// checkHealth reads the renderer's version: down pauses everything, a new
-// major makes everything due again.
-func (d *Dispatcher) checkHealth(ctx context.Context, now time.Time) error {
-	hctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	version, err := d.Scanner.Health(hctx)
-	d.mu.Lock()
-	// Logged on the transition only, not on every pass while it stays down.
-	report := err != nil && (d.healthy || !d.checked)
-	d.healthy, d.checked = err == nil, true
-	d.mu.Unlock()
-	if err != nil {
-		if report {
-			d.Log.WarnContext(ctx, "fingerprinter unreachable, renders paused", "err", err)
-		}
-		d.mu.Lock()
-		d.paused = now.Add(faultPause)
-		d.mu.Unlock()
-		return err
-	}
-	q := d.Writer.Store.Q
-	stored, err := q.GetRenderVersion(ctx)
-	if err != nil {
-		return err
-	}
-	if stored == nil || *stored != version {
-		was, okWas := 0, false
-		if stored != nil {
-			was, okWas = fingerprint.Major(*stored)
-		}
-		is, okIs := fingerprint.Major(version)
-		if okWas && okIs && was != is {
-			n, err := q.RerenderAll(ctx, now)
-			if err != nil {
-				return err
-			}
-			d.Log.InfoContext(ctx, "fingerprinter major version changed, everything due again", "from", *stored, "to", version, "assets", n)
-		}
-		if err := q.SetRenderVersion(ctx, &version); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func deref(p *int32) int32 {
+func deref[T any](p *T) T {
 	if p == nil {
-		return 0
-	}
-	return *p
-}
-
-func derefS(p *string) string {
-	if p == nil {
-		return ""
+		var zero T
+		return zero
 	}
 	return *p
 }

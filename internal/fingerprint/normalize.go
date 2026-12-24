@@ -1,6 +1,7 @@
 package fingerprint
 
 import (
+	"cmp"
 	"net/url"
 	"regexp"
 	"slices"
@@ -73,49 +74,37 @@ var cacheHeaders = map[string]bool{
 
 var nonce = regexp.MustCompile(`'nonce-[^']*'`)
 
+// header is the value to compare for a header, its name in lower case, and
+// whether to keep the header at all.
 func header(name, value string) (string, bool) {
-	n := strings.ToLower(strings.TrimSpace(name))
-	if droppedHeaders[n] {
+	switch {
+	case droppedHeaders[name]:
 		return "", false
-	}
-	if cacheHeaders[n] {
+	case cacheHeaders[name], slices.ContainsFunc(volatileMarkers, func(m string) bool { return strings.Contains(name, m) }):
 		return "", true
-	}
-	for _, m := range volatileMarkers {
-		if strings.Contains(n, m) {
-			return "", true
-		}
-	}
-	if n == "content-security-policy" || n == "content-security-policy-report-only" {
+	case name == "content-security-policy", name == "content-security-policy-report-only":
 		// The nonce is regenerated per response; the policy is a fingerprint.
 		return nonce.ReplaceAllString(value, "'nonce-'"), true
 	}
 	return strings.TrimSpace(value), true
 }
 
-// Normalize turns a render into its observation.
+// Normalize turns a render into its observation. Everything but the chain is
+// sorted, on enough to leave no tie: the order must not make a difference.
 func Normalize(r *Result) Data {
-	d := Data{}
+	d := Data{
+		ExternalHosts: hosts(r.ExternalHosts), WebSockets: sortedLower(r.WebSockets), ExternalRedirect: canonicalURL(r.ExternalRedirect),
+	}
 	for _, h := range r.Chain {
-		hop := HopData{URL: canonicalURL(h.URL), StatusCode: h.StatusCode}
-		if h.Title != nil {
-			hop.Title = strings.TrimSpace(*h.Title)
-		}
-		for k, v := range h.Headers {
-			n := strings.ToLower(strings.TrimSpace(k))
-			if v, keep := header(n, v); keep {
-				if hop.Headers == nil {
-					hop.Headers = map[string]string{}
-				}
-				hop.Headers[n] = v
-			}
-		}
-		d.Chain = append(d.Chain, hop)
+		d.Chain = append(d.Chain, hop(h))
 	}
 	for _, t := range r.Technologies {
 		d.Technologies = append(d.Technologies, TechData{Name: strings.TrimSpace(t.Name), Version: strings.TrimSpace(t.Version), Category: t.Category})
 	}
-	slices.SortFunc(d.Technologies, func(a, b TechData) int { return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)) })
+	slices.SortFunc(d.Technologies, func(a, b TechData) int {
+		return cmp.Or(strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)),
+			strings.Compare(a.Name, b.Name), strings.Compare(a.Version, b.Version), strings.Compare(a.Category, b.Category))
+	})
 	for name := range r.Cookies {
 		if n := strings.TrimSpace(name); n != "" && !randomName(n) {
 			d.CookieNames = append(d.CookieNames, n)
@@ -127,9 +116,6 @@ func Normalize(r *Result) Data {
 	}
 	slices.SortFunc(d.Scripts, func(a, b ScriptData) int { return strings.Compare(a.URL+a.Hash, b.URL+b.Hash) })
 	d.Scripts = slices.Compact(d.Scripts)
-	d.ExternalHosts = hosts(r.ExternalHosts)
-	d.WebSockets = sortedLower(r.WebSockets)
-	d.ExternalRedirect = canonicalURL(r.ExternalRedirect)
 	if m := r.Metadata; m != nil {
 		d.Robots, d.LLMsTXT = m.RobotsTXT, m.LLMsTXT
 		d.Sitemap = deref(m.Sitemap)
@@ -137,6 +123,22 @@ func Normalize(r *Result) Data {
 		d.FaviconHash = deref(m.FaviconHash)
 	}
 	return d
+}
+
+func hop(h Hop) HopData {
+	out := HopData{URL: canonicalURL(h.URL), StatusCode: h.StatusCode, Title: strings.TrimSpace(deref(h.Title))}
+	for k, v := range h.Headers {
+		name := strings.ToLower(strings.TrimSpace(k))
+		v, keep := header(name, v)
+		if !keep {
+			continue
+		}
+		if out.Headers == nil {
+			out.Headers = map[string]string{}
+		}
+		out.Headers[name] = v
+	}
+	return out
 }
 
 // randomName rejects a cookie name generated per session: it links nothing to

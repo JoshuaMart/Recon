@@ -1,0 +1,188 @@
+//go:build integration
+
+package runs_test
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/JoshuaMart/recon/internal/ingest"
+)
+
+// Behind a CDN the sweep tries 80 and 443 only: a service on another port was
+// not measured, and must not be killed for it.
+func TestUnsweptPortsAreNotRefused(t *testing.T) {
+	w := &world{host: func(string) ingest.Host { return live() }}
+	f, c := verifyFixture(t, w)
+	serviceUp(t, f, c)
+	w.answerWith(func(string) ingest.Host {
+		h := live()
+		h.CDN = []ingest.CDN{{Name: "cloudflare", Type: "cdn", ScanLimited: true}}
+		h.Scan = &ingest.Scan{Scanned: 2, Open: 1, Refused: 1}
+		h.Ports = []ingest.Port{{Port: 443, Protocol: "tcp", State: "open", HTTP: &ingest.HTTP{Scheme: "https", StatusCode: 200}}}
+		return h
+	})
+	for range 8 {
+		if _, svc, _ := pass(t, f, c); svc != "active" {
+			t.Fatalf("a service on an unswept port went %s", svc)
+		}
+	}
+}
+
+// What a sweep says nothing of is not closed: ports are lost and found without
+// a change when everything times out, or behind a CDN swept on two ports.
+func TestPortsAnInconclusiveSweepMissesAreNotClosed(t *testing.T) {
+	ctx := context.Background()
+	w := &world{host: func(string) ingest.Host { return live() }}
+	f, c := verifyFixture(t, w)
+	since := time.Time{}
+	changes := func() string {
+		var out string
+		if err := f.st.Pool.QueryRow(ctx, `SELECT COALESCE(string_agg(c.kind || ' ' || (COALESCE(c.before, c.after)->>'port'), ', ' ORDER BY c.at, c.id), '')
+			FROM change c JOIN asset a ON a.id = c.asset_id
+			WHERE a.key = 'db.example.com' AND c.kind LIKE 'port_%' AND c.at > $1`, since).Scan(&out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	sweep := func(h func(*ingest.Host)) {
+		t.Helper()
+		w.answerWith(func(string) ingest.Host { x := live(); h(&x); return x })
+		if _, err := f.st.Pool.Exec(ctx, `UPDATE asset_current SET next_full_at = $1 WHERE key = 'db.example.com'`, c.now()); err != nil {
+			t.Fatal(err)
+		}
+		c.set(c.now().Add(time.Minute))
+		if err := f.sched.Pass(ctx); err != nil {
+			t.Fatal(err)
+		}
+		waitIdle(t, f)
+	}
+	up := func(*ingest.Host) {}
+	sweep(up)
+	since = c.now()
+	for range 2 {
+		sweep(func(h *ingest.Host) { h.Scan, h.Ports = &ingest.Scan{Scanned: 32, Filtered: 32}, nil })
+	}
+	sweep(func(h *ingest.Host) {
+		h.CDN = []ingest.CDN{{Name: "cloudflare", Type: "cdn", ScanLimited: true}}
+		h.Scan = &ingest.Scan{Scanned: 2, Refused: 2}
+		h.Ports = nil
+	})
+	sweep(up)
+	if got := changes(); got != "" {
+		t.Errorf("ports no sweep could see: %s", got)
+	}
+	// An answer elsewhere on the host makes a missing port a closed one.
+	sweep(func(h *ingest.Host) {
+		h.Scan = &ingest.Scan{Scanned: 32, Open: 1, Refused: 31}
+		h.Ports = h.Ports[:1]
+	})
+	sweep(func(h *ingest.Host) { h.Scan, h.Ports = &ingest.Scan{Scanned: 32, Filtered: 32}, nil })
+	sweep(up)
+	if got := changes(); got != "port_closed 8080, port_opened 8080" {
+		t.Errorf("a real closing then opening: %q", got)
+	}
+}
+
+// The port of a service closes on a host that is well: every other port refused
+// says it was refused too, and the host is measured again soon to confirm it. One
+// timeout in the sweep, and the refusals may all be other ports'.
+func TestAClosedPortTakesItsServiceAlone(t *testing.T) {
+	for name, tc := range map[string]struct {
+		scan ingest.Scan
+		want string
+	}{
+		"every other port refused": {ingest.Scan{Scanned: 32, Open: 1, Refused: 31}, "inactive"},
+		"one timed out":            {ingest.Scan{Scanned: 32, Open: 1, Refused: 30, Filtered: 1}, "active"},
+		"one without a result":     {ingest.Scan{Scanned: 32, Open: 1, Refused: 30, Unknown: 1}, "active"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := &world{host: func(string) ingest.Host { return live() }}
+			f, c := verifyFixture(t, w)
+			serviceUp(t, f, c)
+			w.answerWith(func(string) ingest.Host {
+				h := live()
+				h.Scan, h.Ports = &tc.scan, h.Ports[:1]
+				return h
+			})
+			var first, dead time.Time
+			svc := ""
+			for range 14 {
+				var host string
+				var at time.Time
+				if host, svc, at = pass(t, f, c); host != "active" {
+					t.Fatalf("the host answers and went %s", host)
+				}
+				if svc == "flapping" && first.IsZero() {
+					first = at
+				}
+				if svc == "inactive" {
+					dead = at
+					break
+				}
+			}
+			if svc != tc.want {
+				t.Fatalf("8080 = %s, want %s", svc, tc.want)
+			}
+			if took := dead.Sub(first); tc.want == "inactive" && (took < 24*time.Hour || took > 40*time.Hour) {
+				t.Errorf("confirmed dead after %s, want a little over a day", took)
+			}
+		})
+	}
+}
+
+// A tarpit answers on every port. Past 24 none becomes a service, or one host
+// would fill the inventory, and the known ones are not judged on such an answer.
+func TestTooManyOpenPortsDeriveNoService(t *testing.T) {
+	ctx := context.Background()
+	w := &world{host: func(string) ingest.Host { return live() }}
+	f, c := verifyFixture(t, w)
+	serviceUp(t, f, c)
+	services := func() (n int) {
+		t.Helper()
+		if err := f.st.Pool.QueryRow(ctx, `SELECT count(*) FROM asset WHERE kind = 'service' AND host = 'db.example.com'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	known := services()
+	open := func(n int) func(string) ingest.Host {
+		return func(string) ingest.Host {
+			h := live()
+			h.Scan, h.Ports = &ingest.Scan{Scanned: 100, Open: n, Refused: 100 - n}, nil
+			for p := range n {
+				h.Ports = append(h.Ports, ingest.Port{Port: 10000 + p, Protocol: "tcp", State: "open"})
+			}
+			return h
+		}
+	}
+	full := func() ingest.Summary {
+		t.Helper()
+		if _, err := f.st.Pool.Exec(ctx, `UPDATE asset_current SET next_full_at = $1 WHERE key = 'db.example.com'`, c.now()); err != nil {
+			t.Fatal(err)
+		}
+		c.set(c.now().Add(time.Minute))
+		if err := f.sched.Pass(ctx); err != nil {
+			t.Fatal(err)
+		}
+		waitIdle(t, f)
+		r := lastVerification(t, f)
+		if r.Stage != "full" {
+			t.Fatalf("the last run is a %s, want a full", r.Stage)
+		}
+		return summary(t, r)
+	}
+
+	w.answerWith(open(25))
+	if s := full(); s.TooManyPorts != 1 || s.ServicesCreated != 0 || services() != known {
+		t.Errorf("25 open ports: %+v, %d services, want the %d known ones", s, services(), known)
+	}
+	if svc := serviceState(t, f); svc != "active" {
+		t.Errorf("8080, missing from 25 open ports, is %s: it was not to be measured", svc)
+	}
+	w.answerWith(open(24))
+	if s := full(); s.TooManyPorts != 0 || s.ServicesCreated != 24 {
+		t.Errorf("24 open ports: %+v, want 24 services", s)
+	}
+}

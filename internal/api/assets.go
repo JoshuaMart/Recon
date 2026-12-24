@@ -1,18 +1,15 @@
 package api
 
 import (
-	"errors"
+	"net"
 	"net/http"
 	"strings"
-	"time"
-
-	"github.com/jackc/pgx/v5"
 
 	"github.com/JoshuaMart/recon/internal/store/sqlcgen"
 )
 
-// renderPriorityHigh is what you asking for a render gets: it passes every
-// burst.
+// renderPriorityHigh is the priority of a render asked for by hand: it passes
+// every burst.
 const renderPriorityHigh = 2
 
 func (s *server) renderAsset(w http.ResponseWriter, r *http.Request) {
@@ -21,29 +18,30 @@ func (s *server) renderAsset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cur, err := s.Store.Q.GetAssetCurrent(r.Context(), id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, http.StatusNotFound, "not_found", "id not found")
-		return
-	}
 	if err != nil {
-		s.internal(w, r, err)
+		s.fail(w, r, orNotFound(err, "id"))
 		return
 	}
 	n, err := s.Store.Q.TriggerRender(r.Context(), sqlcgen.TriggerRenderParams{AssetID: id, Priority: renderPriorityHigh, Now: s.now()})
 	if err != nil {
-		s.internal(w, r, err)
+		s.fail(w, r, err)
 		return
 	}
 	if n == 0 {
 		// A 200 is not always a yes: say why nothing will render, rather than
 		// let the caller wait for a render nobody makes.
-		writeJSON(w, http.StatusOK, map[string]any{"queued": false, "reason": renderRefusal(cur)})
+		p, err := s.Store.Q.GetProgram(r.Context(), cur.ProgramID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"queued": false, "reason": renderRefusal(cur, p.State)})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"queued": true})
 }
 
-func renderRefusal(cur sqlcgen.AssetCurrent) string {
+func renderRefusal(cur sqlcgen.AssetCurrent, programState string) string {
 	switch {
 	case cur.Kind != "service" && cur.Kind != "url":
 		return "only web services and declared URLs are rendered"
@@ -51,68 +49,42 @@ func renderRefusal(cur sqlcgen.AssetCurrent) string {
 		return "the asset is " + strings.ReplaceAll(cur.ScopeStatus, "_", " ")
 	case cur.Lifecycle == "archived":
 		return "the asset is archived"
-	case cur.Kind == "service" && cur.HttpState == nil:
-		return "the service has not answered HTTP yet"
+	case programState != "active":
+		return "the program is not active"
 	}
-	return "the program is not active"
+	// For a declared URL, the service it is on.
+	return "the service has not answered HTTP yet"
 }
 
-type screenshotView struct {
-	ID      int64     `json:"id"`
-	URL     string    `json:"url"`
-	Thumb   string    `json:"thumbnail_url"`
-	Bytes   int32     `json:"bytes"`
-	Width   int32     `json:"width"`
-	Height  int32     `json:"height"`
-	TakenAt time.Time `json:"taken_at"`
-}
-
-func (s *server) listScreenshots(w http.ResponseWriter, r *http.Request) {
+// probeAsset puts the asset's host first in line for a full. Verification is the
+// only prober: with it off, or for a host that gets no due dates, the answer
+// says why nothing will happen.
+func (s *server) probeAsset(w http.ResponseWriter, r *http.Request) {
 	id, ok := pathID(w, r, "id")
 	if !ok {
 		return
 	}
-	rows, err := s.Store.Q.ListScreenshots(r.Context(), id)
+	a, err := s.Store.Q.GetAsset(r.Context(), id)
 	if err != nil {
-		s.internal(w, r, err)
+		s.fail(w, r, orNotFound(err, "id"))
 		return
 	}
-	out := make([]screenshotView, 0, len(rows))
-	for _, row := range rows {
-		out = append(out, screenshotView{
-			ID: row.ID, URL: "/api/screenshots/" + row.Key, Thumb: "/api/screenshots/" + row.ThumbKey,
-			Bytes: row.Bytes, Width: row.Width, Height: row.Height, TakenAt: row.TakenAt,
-		})
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"screenshots": out})
-}
-
-func (s *server) getScreenshot(w http.ResponseWriter, r *http.Request) {
-	key := r.PathValue("key")
-	if s.Storage == nil || !strings.HasSuffix(key, ".jpg") {
-		writeError(w, http.StatusNotFound, "not_found", "no such screenshot")
+	if !s.Verification {
+		writeJSON(w, http.StatusOK, map[string]any{"queued": false, "reason": "verification is disabled"})
 		return
 	}
-	// Only keys a row names are served: storage is not a file browser.
-	known, err := s.Store.Q.ScreenshotKeyInUse(r.Context(), key)
+	n, err := s.Store.Q.ProbeHostNow(r.Context(), sqlcgen.ProbeHostNowParams{ProgramID: a.ProgramID, Host: a.Host})
 	if err != nil {
-		s.internal(w, r, err)
+		s.fail(w, r, err)
 		return
 	}
-	if !known {
-		writeError(w, http.StatusNotFound, "not_found", "no such screenshot")
+	if n == 0 {
+		reason := "the host is out of scope, archived, or its program is not active"
+		if net.ParseIP(a.Host) != nil {
+			reason = "only named hosts are verified"
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"queued": false, "reason": reason})
 		return
 	}
-	b, err := s.Storage.Get(r.Context(), key)
-	if err != nil {
-		writeError(w, http.StatusNotFound, "not_found", "no such screenshot")
-		return
-	}
-	w.Header().Set("Content-Type", "image/jpeg")
-	// A screenshot of a target's page: never let a browser sniff it into HTML.
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'")
-	// Content-addressed: a key's bytes never change.
-	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
-	_, _ = w.Write(b) //nolint:gosec // re-encoded JPEG served as image/jpeg with nosniff
+	writeJSON(w, http.StatusOK, map[string]any{"queued": true, "host": a.Host})
 }

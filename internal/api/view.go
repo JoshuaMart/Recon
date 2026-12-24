@@ -1,11 +1,11 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -53,22 +53,18 @@ func (s *server) getAsset(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	q := s.Store.Q
 	a, err := q.GetAsset(ctx, id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, http.StatusNotFound, "not_found", "id not found")
-		return
-	}
 	if err != nil {
-		s.internal(w, r, err)
+		s.fail(w, r, orNotFound(err, "id"))
 		return
 	}
 	cur, err := q.GetAssetCurrent(ctx, id)
 	if err != nil {
-		s.internal(w, r, err)
+		s.fail(w, r, err)
 		return
 	}
 	techRows, err := q.ListTech(ctx, id)
 	if err != nil {
-		s.internal(w, r, err)
+		s.fail(w, r, err)
 		return
 	}
 	techs := make([]techView, 0, len(techRows))
@@ -77,36 +73,30 @@ func (s *server) getAsset(w http.ResponseWriter, r *http.Request) {
 	}
 	layerRows, err := q.GetLayers(ctx, id)
 	if err != nil {
-		s.internal(w, r, err)
+		s.fail(w, r, err)
 		return
 	}
 	layers := make([]layerView, 0, len(layerRows))
 	for _, l := range layerRows {
 		layers = append(layers, layerView{l.Layer, l.InformativeFailures, l.NonInformativeFailures, l.FirstFailureAt, l.LastOkAt, l.LastCheckedAt})
 	}
-	pivots, err := s.pivots(r, cur)
+	pivots, err := pivots(ctx, q, cur)
 	if err != nil {
-		s.internal(w, r, err)
+		s.fail(w, r, err)
 		return
 	}
 	children, err := q.ListChildren(ctx, &id)
 	if err != nil {
-		s.internal(w, r, err)
+		s.fail(w, r, err)
 		return
-	}
-	if children == nil {
-		children = []sqlcgen.ListChildrenRow{}
-	}
-	if pivots == nil {
-		pivots = []pivot{}
 	}
 	tr, err := q.GetTriage(ctx, id)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		s.internal(w, r, err)
-		return
-	}
 	if errors.Is(err, pgx.ErrNoRows) {
-		tr = sqlcgen.Triage{AssetID: id, State: "new", Tags: []string{}}
+		tr, err = sqlcgen.Triage{AssetID: id, State: "new", Tags: []string{}}, nil
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"asset": map[string]any{
@@ -118,22 +108,20 @@ func (s *server) getAsset(w http.ResponseWriter, r *http.Request) {
 		"technologies": techs,
 		"layers":       layers,
 		"pivots":       pivots,
-		"children":     children,
+		"children":     list(children),
 		"triage":       tr,
 	})
 }
 
-// currentView is the current state with its headers as JSON: a []byte would
-// come out in base64.
+// currentView is the current state with its headers as JSON.
 type currentView struct {
 	sqlcgen.AssetCurrent
 	Headers json.RawMessage `json:"headers"`
 }
 
-func (s *server) pivots(r *http.Request, cur sqlcgen.AssetCurrent) ([]pivot, error) {
-	ctx := r.Context()
-	q := s.Store.Q
-	var out []pivot
+// pivots are the values of an asset other assets may share.
+func pivots(ctx context.Context, q *sqlcgen.Queries, cur sqlcgen.AssetCurrent) ([]pivot, error) {
+	out := []pivot{}
 	add := func(kind, value string, others, programs int32) {
 		out = append(out, pivot{
 			Kind: kind, Value: value, Others: int(others), Programs: int(programs),
@@ -180,9 +168,13 @@ func (s *server) assetChanges(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if _, err := s.Store.Q.GetAsset(r.Context(), id); err != nil {
+		s.fail(w, r, orNotFound(err, "id"))
+		return
+	}
 	rows, err := s.Store.Q.ListAssetChanges(r.Context(), id)
 	if err != nil {
-		s.internal(w, r, err)
+		s.fail(w, r, err)
 		return
 	}
 	out := make([]map[string]any, 0, len(rows))
@@ -192,72 +184,4 @@ func (s *server) assetChanges(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"changes": out})
-}
-
-var triageStates = []string{"new", "seen", "interesting", "ignored"}
-
-func (s *server) patchTriage(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		State *string   `json:"state"`
-		Tags  *[]string `json:"tags"`
-		Note  *string   `json:"note"`
-		Seen  bool      `json:"seen"`
-	}
-	if !readJSON(w, r, &body) {
-		return
-	}
-	id, ok := pathID(w, r, "id")
-	if !ok {
-		return
-	}
-	if body.State != nil && !slices.Contains(triageStates, *body.State) {
-		writeError(w, http.StatusBadRequest, "bad_field", "state is new, seen, interesting or ignored")
-		return
-	}
-	// One transaction with the row locked: two edits in flight (marking seen
-	// while a tag is added) apply one after the other instead of one erasing
-	// the other.
-	s.inTx(w, r, func(q *sqlcgen.Queries) (int, any, error) {
-		ctx := r.Context()
-		if _, err := q.GetAsset(ctx, id); errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, http.StatusNotFound, "not_found", "id not found")
-			return 0, nil, errHandled
-		} else if err != nil {
-			return 0, nil, err
-		}
-		if err := q.EnsureTriage(ctx, id); err != nil {
-			return 0, nil, err
-		}
-		cur, err := q.LockTriage(ctx, id)
-		if err != nil {
-			return 0, nil, err
-		}
-		if body.State != nil {
-			cur.State = *body.State
-		}
-		if body.Tags != nil {
-			tags := []string{}
-			for _, t := range *body.Tags {
-				if t = strings.ToLower(strings.TrimSpace(t)); t != "" && !slices.Contains(tags, t) {
-					tags = append(tags, t)
-				}
-			}
-			cur.Tags = tags
-		}
-		if body.Note != nil {
-			cur.Note = body.Note
-		}
-		if body.Seen {
-			now := s.now()
-			cur.SeenAt = &now
-			if cur.State == "new" {
-				cur.State = "seen"
-			}
-		}
-		row, err := q.PutTriage(ctx, sqlcgen.PutTriageParams{AssetID: id, State: cur.State, Tags: cur.Tags, Note: cur.Note, SeenAt: cur.SeenAt})
-		if err != nil {
-			return 0, nil, err
-		}
-		return http.StatusOK, row, nil
-	})
 }

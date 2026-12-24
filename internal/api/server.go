@@ -3,31 +3,19 @@ package api
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
-	"io"
 	"log/slog"
 	"net/http"
 	"time"
 
-	"github.com/google/uuid"
-
 	"github.com/JoshuaMart/recon/internal/fingerprint"
 	"github.com/JoshuaMart/recon/internal/render"
 	"github.com/JoshuaMart/recon/internal/runs"
-	"github.com/JoshuaMart/recon/internal/scope"
 	"github.com/JoshuaMart/recon/internal/store"
-	"github.com/JoshuaMart/recon/internal/version"
 )
 
 // Pinger is what the health route needs from the database.
 type Pinger interface {
 	Ping(ctx context.Context) error
-}
-
-// Syncer runs a scope sync pass on demand.
-type Syncer interface {
-	Run(ctx context.Context) (scope.Summary, error)
 }
 
 // Deps is what the routes need.
@@ -56,13 +44,17 @@ type Deps struct {
 	Channels []string
 	// CT says whether the certificate feed is being read; nil when it is off.
 	CT func() bool
-	// RunJobs and RunTokens serve the routes a remote job calls; nil when
-	// runs stay on serve.
+	// RunJobs and RunTokens serve the routes a remote job calls, whatever the
+	// runner: a job started before a switch back to serve still delivers.
 	RunJobs   Jobs
 	RunTokens *runs.Tokens
 }
 
 type server struct{ Deps }
+
+// now is truncated as PostgreSQL stores it, so that an answer built from it
+// equals the row read back.
+func (s *server) now() time.Time { return s.Now().UTC().Truncate(time.Microsecond) }
 
 // Handler builds the route table.
 func Handler(d Deps) http.Handler {
@@ -71,7 +63,7 @@ func Handler(d Deps) http.Handler {
 	}
 	s := &server{d}
 	mux := http.NewServeMux()
-	mux.Handle("GET /api/health", s.health())
+	mux.HandleFunc("GET /api/health", s.health)
 	if d.RunJobs != nil && d.RunTokens != nil {
 		// Outside /api: a job holds a run token, never the API key.
 		mux.HandleFunc("GET /runs/{id}/targets", s.runTargets)
@@ -132,125 +124,6 @@ func Handler(d Deps) http.Handler {
 		mux.Handle("/", d.UI)
 	}
 	return logRequests(d.Log, mux)
-}
-
-type healthResponse struct {
-	Status   string `json:"status"`
-	Version  string `json:"version"`
-	Database string `json:"database"`
-	Sync     string `json:"sync,omitempty"`
-	Render   string `json:"render,omitempty"`
-	CT       string `json:"ct,omitempty"`
-	// RenderQueue is the number of renders due, per priority: high, normal, low.
-	RenderQueue map[string]int `json:"render_queue,omitempty"`
-}
-
-// health answers 200 when the database answers, 503 otherwise. It is public,
-// so it says how each component is, never why.
-func (s *server) health() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
-		defer cancel()
-
-		res := healthResponse{Status: "ok", Version: version.Version, Database: "ok"}
-		code := http.StatusOK
-		if err := s.DB.Ping(ctx); err != nil {
-			res.Status, res.Database, code = "degraded", "unreachable", http.StatusServiceUnavailable
-		} else if s.Store != nil {
-			res.Sync = s.syncHealth(ctx)
-			res.Render, res.RenderQueue = s.renderHealth(ctx)
-			res.CT = "disabled"
-			if s.CT != nil {
-				res.CT = "disconnected"
-				if s.CT() {
-					res.CT = "ok"
-				}
-			}
-			if res.Sync == "failing" || res.Render == "unreachable" {
-				res.Status = "degraded"
-			}
-		}
-		writeJSON(w, code, res)
-	})
-}
-
-func (s *server) syncHealth(ctx context.Context) string {
-	if s.Sync == nil {
-		return "disabled"
-	}
-	st, err := s.Store.Q.GetSyncState(ctx)
-	switch {
-	case err != nil:
-		return "unknown"
-	case st.LastErrorAt != nil && (st.LastSuccessAt == nil || st.LastErrorAt.After(*st.LastSuccessAt)):
-		return "failing"
-	case st.LastSuccessAt == nil:
-		return "pending"
-	}
-	return "ok"
-}
-
-func (s *server) renderHealth(ctx context.Context) (string, map[string]int) {
-	if s.Render == nil {
-		return "disabled", nil
-	}
-	state := "unreachable"
-	if s.Render().Healthy {
-		state = "ok"
-	}
-	rows, err := s.Store.Q.RenderQueueDepth(ctx, s.now())
-	if err != nil {
-		return state, nil
-	}
-	names := map[int16]string{2: "high", 1: "normal", 0: "low"}
-	q := map[string]int{"high": 0, "normal": 0, "low": 0}
-	for _, r := range rows {
-		q[names[r.RenderPriority]] = int(r.Depth)
-	}
-	return state, q
-}
-
-type errorBody struct {
-	Error  string `json:"error"`
-	Detail string `json:"detail"`
-}
-
-func writeError(w http.ResponseWriter, code int, kind, detail string) {
-	writeJSON(w, code, errorBody{Error: kind, Detail: detail})
-}
-
-func writeJSON(w http.ResponseWriter, code int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(code)
-	_ = json.NewEncoder(w).Encode(v)
-}
-
-// readJSON decodes a bounded body and refuses unknown fields, so a typo is an
-// error rather than a silent no-op.
-func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(v); err != nil && !errors.Is(err, io.EOF) {
-		writeError(w, http.StatusBadRequest, "bad_body", err.Error())
-		return false
-	}
-	return true
-}
-
-// pathID reads an identifier from the path. A malformed one answers 404 like
-// an unknown one.
-func pathID(w http.ResponseWriter, r *http.Request, name string) (uuid.UUID, bool) {
-	id, err := uuid.Parse(r.PathValue(name))
-	if err != nil {
-		writeError(w, http.StatusNotFound, "not_found", name+" not found")
-		return uuid.UUID{}, false
-	}
-	return id, true
-}
-
-func (s *server) internal(w http.ResponseWriter, r *http.Request, err error) {
-	s.Log.ErrorContext(r.Context(), "request failed", "method", r.Method, "path", r.URL.Path, "err", err)
-	writeError(w, http.StatusInternalServerError, "internal", "see the server log")
 }
 
 type statusRecorder struct {
