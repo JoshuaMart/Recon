@@ -1,40 +1,94 @@
 <p align="center">
-  <img src="https://img.shields.io/badge/status-phase%200-lightgrey">
-  <img src="https://img.shields.io/badge/golang-1.26-blue?logo=go">
-  <img src="https://img.shields.io/badge/postgresql-18-blue?logo=postgresql">
+  <img src="docs/public/logo.svg" width="96" alt="Recon">
 </p>
 
+<h1 align="center">Recon</h1>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Go-1.27-111111?style=for-the-badge&logo=go&logoColor=00ADD8" alt="Go 1.27">
+  <img src="https://img.shields.io/badge/SvelteKit-3-111111?style=for-the-badge&logo=svelte&logoColor=FF3E00" alt="SvelteKit 3">
+  <img src="https://img.shields.io/badge/PostgreSQL-18-111111?style=for-the-badge&logo=postgresql&logoColor=4169E1" alt="PostgreSQL 18">
+  <img src="https://img.shields.io/badge/Docker-111111?style=for-the-badge&logo=docker&logoColor=2496ED" alt="Docker">
+</p>
+
+<p align="center">
+  <strong>Personal attack surface management for bug bounty.</strong><br>
+  Find assets the others miss, find them first, and query them precisely.
+</p>
+
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#development">Development</a> ·
+  <a href="docs/index.md">Documentation</a>
+</p>
+
+Recon keeps an inventory of every program you hunt on, keeps it fresh, and makes it searchable:
+
+```
+tech:nginx@<1.25 status:2xx port:8080,8443 -cdn:cloudflare
+```
+
+## Quick start
+
+You need Docker with Compose v2, and make.
+
+```sh
+git clone https://github.com/JoshuaMart/Recon.git && cd Recon
+cp .env.example .env
+```
+
+Set three values in `.env`, each from `openssl rand -hex 32`: `POSTGRES_PASSWORD`, `RECON_API_KEY` and
+`FASTRECON_API_TOKEN`. Then:
+
+```sh
+make up
+```
+
+Open <http://localhost:8080>, sign in with `RECON_API_KEY`, add a program with a wildcard, and start a
+recon on it.
+
+| To | Set in `.env` |
+|---|---|
+| Sync your programs from the platforms | `SCOPES_EXTRACTOR_URL`, `SCOPES_EXTRACTOR_API_KEY` |
+| Get notified | `DISCORD_WEBHOOK_URL` or `WEBHOOK_URL` |
+| Keep known hosts fresh | `VERIFICATION_ENABLED=true`: probes every in-scope host of every active program |
+
 > [!WARNING]
-> Early build: phase 0 of the roadmap is done. The design lives in `docs/`.
+> Recon sends traffic to real targets. Only add programs you are allowed to test.
 
-Personal attack surface management for bug bounty. Find assets the others miss, find them first, and
-query them precisely.
+## How it works
 
-Start with the [principles](docs/src/content/docs/architecture/principles.md), then the
-[roadmap](docs/src/content/docs/architecture/roadmap.md).
-
-## What it is
-
-Recon owns an inventory and drives the services around it, each in its own repository:
+```mermaid
+flowchart LR
+  SE[ScopesExtractor] -->|scopes| R[Recon]
+  CT[certstream] -->|new certificates| R
+  R <-->|runs| FR[FastRecon]
+  R <-->|renders| FP[Fingerprinter]
+  R <--> DB[(PostgreSQL)]
+```
 
 | Service | Role |
 |---|---|
-| [ScopesExtractor](https://github.com/JoshuaMart/ScopesExtractor) | Program scopes from YesWeHack, HackerOne, Intigriti and Bugcrowd |
-| [FastRecon](https://github.com/JoshuaMart/FastRecon) | Enumeration, DNS resolution, port scan, HTTP probe. One run, one JSON report |
-| Fingerprinter | Browser rendering: technologies, favicon, scripts, cookies, headers, screenshot |
+| [ScopesExtractor](https://github.com/JoshuaMart/ScopesExtractor) | Program scopes from YesWeHack, HackerOne, Intigriti and Bugcrowd. Optional, runs apart |
+| [FastRecon](https://github.com/JoshuaMart/FastRecon) | Enumeration, DNS resolution, port scan, HTTP probe |
+| Fingerprinter | Browser rendering: technologies, versions, screenshot |
+| [certstream-server-go](https://github.com/d-rickyy-b/certstream-server-go) | Certificate Transparency feed |
 
-## Running the stack
+Everything but ScopesExtractor starts with `make up`. Production, on a VPS behind Traefik, is in
+[Stack and deployment](docs/architecture/stack.md#deployment).
 
-```sh
-cp .env.example .env    # set POSTGRES_PASSWORD and RECON_API_KEY
-make up                 # postgres, recon, backups, fingerprinter, chrome, certstream
-make help               # everything else
-```
+## Development
 
-Recon answers on <http://localhost:8080/api/health>.
-
-## Reading the design
+You need Go 1.27, Node.js 24, pnpm, golangci-lint and sqlc.
 
 ```sh
-cd docs && pnpm install && pnpm dev
+make check               # lint, unit tests, generated code, interface types
+make test-integration    # needs Docker
+make ui-dev              # the interface with reload, on :5173
+pnpm run docs:dev        # the documentation, on :4321
+make help                # everything else
 ```
+
+The design is the source of truth: start with the [principles](docs/architecture/principles.md) and the
+[roadmap](docs/architecture/roadmap.md).
