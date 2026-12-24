@@ -110,4 +110,10 @@ func TestEndpoint(t *testing.T) {
 			t.Errorf("Endpoint(%q) = %q %q %d, %v", in, scheme, host, port, err)
 		}
 	}
+	// Stored on 32 bits, 4294967739 would become 443.
+	for _, in := range []string{"https://a.com:65536/", "https://a.com:4294967739/"} {
+		if _, _, port, err := Endpoint(in); err == nil {
+			t.Errorf("Endpoint(%q) = port %d, want an error", in, port)
+		}
+	}
 }

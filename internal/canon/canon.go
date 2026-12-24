@@ -163,9 +163,12 @@ func Endpoint(canonical string) (scheme, host string, port int, err error) {
 		port = 80
 	}
 	if p := u.Port(); p != "" {
-		if port, err = strconv.Atoi(p); err != nil {
+		// 16 bits, what a port holds: past it, a later int32 would wrap.
+		n, err := strconv.ParseUint(p, 10, 16)
+		if err != nil {
 			return "", "", 0, err
 		}
+		port = int(n)
 	}
 	return u.Scheme, u.Hostname(), port, nil
 }
