@@ -144,11 +144,16 @@ func (g *ingester) answered(ctx context.Context, host hostSeen, svc inventory.Wr
 	if err := g.recheck(ctx, host.id, svc.ID, outcome); err != nil {
 		return err
 	}
+	var certNames []string
+	if d.TLS != nil {
+		certNames = d.TLS.SANs
+	}
 	if err := g.w.Q.SetHTTPCurrent(ctx, sqlcgen.SetHTTPCurrentParams{
 		AssetID: svc.ID, HttpState: &httpState, Title: optional(d.Title), Server: optional(d.Server),
 		StatusCode: optional(int32(d.StatusCode)), //nolint:gosec // an HTTP status code
 		FinalUrl:   optional(d.FinalURL), Scheme: optional(d.Scheme), Ips: host.ips, Cdn: host.cdn,
 		Asn: optional(int64(host.network.ASN)), AsnOrg: optional(host.network.ASOrg), Country: optional(host.network.Country),
+		CertNames: certNames,
 	}); err != nil {
 		return err
 	}

@@ -7,7 +7,7 @@
 
 <section class="panel" aria-label="Why it is here">
 	<h2>Why it is here</h2>
-	<p class="small">Found by <strong>{asset.discovery_source}</strong>{#if asset.parent_id}, under <a href="/assets/{asset.parent_id}">its parent</a>{/if}.</p>
+	<p class="small">{#if asset.discovery_source === 'mentioned'}Named by another asset{:else}Found by <strong>{asset.discovery_source}</strong>{/if}{#if asset.parent_id}, under <a href="/assets/{asset.parent_id}">its parent</a>{/if}.</p>
 	{#if asset.lineage?.length}
 		<ol class="lineage">
 			{#each asset.lineage as step, i (i)}

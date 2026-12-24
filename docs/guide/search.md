@@ -109,7 +109,7 @@ readable version matches only its bare name or `@?`.
 | `kind` | `fqdn`, `ip`, `service`, `url` | `kind:service` |
 | `scope` | `in`, `out`, `unknown` | `scope:unknown` |
 | `state` | `candidate`, `active`, `flapping`, `inactive`, `unobservable`, `archived` ([states](verification.md)) | `state:active,flapping` |
-| `source` | what first found it, `fastrecon`, `certstream`, `scopesextractor`, `manual`, `bbot` | `source:manual` |
+| `source` | what first found it, `fastrecon`, `certstream`, `scopesextractor`, `manual`, `bbot`, `mentioned` ([in a certificate or a page](discovery.md#mentions)) | `source:manual` |
 | `first_seen`, `last_seen` | date or age | `first_seen:<24h` |
 | `last_changed` | date or age. Empty until something changes | `last_changed:<24h` |
 | `triage` | `new`, `seen`, `interesting`, `ignored` | `triage:interesting` |

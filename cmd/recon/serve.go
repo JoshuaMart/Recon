@@ -93,7 +93,7 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Loaded, st *store.S
 		BrokenAfter: cfg.Notify.BrokenAfter, Tick: time.Minute,
 	}).Loop)
 	// Off the startup path: the API answers while the inventory catches up.
-	a.loop(a.refreshInventory)
+	a.loop(a.followInventory)
 
 	stop := a.startLoops(ctx)
 	defer stop()
@@ -266,33 +266,6 @@ func check(component, broken string, works func() bool) notify.Check {
 		}
 		return false, broken
 	}}
-}
-
-// maintain keeps the monthly partitions two months ahead, daily.
-func (a *app) maintain(ctx context.Context) {
-	t := time.NewTicker(24 * time.Hour)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-			if err := a.st.EnsurePartitions(ctx, time.Now()); err != nil {
-				a.log.ErrorContext(ctx, "partition maintenance", "err", err)
-			}
-		}
-	}
-}
-
-// refreshInventory catches the inventory up with the rules, once.
-func (a *app) refreshInventory(ctx context.Context) {
-	r, err := inventory.RefreshAll(ctx, a.st.Pool, a.st.Q, time.Now().UTC().Truncate(time.Microsecond))
-	switch {
-	case err != nil && ctx.Err() == nil:
-		a.log.ErrorContext(ctx, "inventory refresh", "err", err)
-	case r.Declared+r.Reclassified > 0:
-		a.log.InfoContext(ctx, "inventory caught up with the rules", "declared", r.Declared, "reclassified", r.Reclassified)
-	}
 }
 
 // listen answers the API until ctx ends, then gives the requests in flight 15

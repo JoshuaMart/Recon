@@ -12,12 +12,14 @@ What to know before trusting an answer. These are accepted as they are; what sho
 | Limitation | Consequence |
 |---|---|
 | Only names are scanned | a CIDR scope starts no scan, an address you add is never probed, nor a URL on an address |
+| Only the first 200 names of a certificate or a page are read | a longer list loses its end |
+| A page that names a new host at each visit adds one each time | sharded or generated names pile up as candidates until their curve ends |
 | Only `discovery.ports` are scanned | a declared URL on another port is never measured, so never rendered |
 | More than 24 open ports on a host | taken for a host that answers on everything: none of its services is created or measured |
 | A certificate missed is missed | what was issued while the feed was down, or while Recon was too busy to write, is not read later. A recon covers it |
 | A connected feed that says nothing reads as healthy | look at the counts of the activity panel |
 | A certificate for a known name that is not archived changes nothing | an inactive host waits for its weekly probe |
-| Names added by a rule or by hand wait for verification | with it off, they are never probed |
+| Names added by a rule, a mention or by hand wait for verification | with it off, they are never probed |
 
 ## Scope
 

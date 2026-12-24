@@ -84,6 +84,7 @@ this table for their filters.
 | DNS, TCP, HTTP (`scheme` included), network | ingestion only |
 | render columns, `render_failures` | `internal/render` only |
 | `next_render_at`, `render_priority` | `internal/render`, the triggers of ingestion and the API, `SyncSchedule` |
+| `cert_names` | ingestion only, with the HTTP columns: the names of the last certificate, for `DeclareMentions` |
 | `ct_lane` | set by the CT feed, cleared when a candidate run ends |
 
 - A lifecycle move must write its `change`: use `SetLifecycle` of the writer, not the query of the same name.

@@ -55,7 +55,7 @@ UPDATE asset_current SET tcp_state = $2 WHERE asset_id = $1;
 UPDATE asset_current
 SET http_state = $2, status_code = sqlc.narg(status_code), title = sqlc.narg(title), server = sqlc.narg(server),
     final_url = sqlc.narg(final_url), scheme = COALESCE(sqlc.narg(scheme), scheme), ips = sqlc.narg(ips), cdn = sqlc.narg(cdn),
-    asn = sqlc.narg(asn), asn_org = sqlc.narg(asn_org), country = sqlc.narg(country)
+    asn = sqlc.narg(asn), asn_org = sqlc.narg(asn_org), country = sqlc.narg(country), cert_names = sqlc.narg(cert_names)
 WHERE asset_id = $1;
 
 -- name: MarkChanged :exec

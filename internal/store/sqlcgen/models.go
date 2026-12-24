@@ -76,6 +76,7 @@ type AssetCurrent struct {
 	Country        *string      `json:"country"`
 	CtLane         bool         `json:"ct_lane"`
 	RenderFailures int16        `json:"render_failures"`
+	CertNames      []string     `json:"cert_names"`
 }
 
 type AssetLayer struct {

@@ -42,6 +42,7 @@ its component, so the watcher is built after the others.
 | `notify.Evaluator` | always | alerting saved searches |
 | `notify.Sender` | always, even with no channel | due notifications |
 | `notify.Watcher` | always | one check per configured component |
+| `followInventory` | always, once then every 15 minutes | the rules, then the names held by `asset_current` |
 | `maintain` | always, daily | creates the monthly partitions ahead |
 
 **The database is the only channel between loops.** A report makes a service due for a render by writing
@@ -61,7 +62,8 @@ closed by `Scheduler.Recover` at startup ([Runs](runs.md)).
    fatal.
 4. `Scheduler.Recover` settles the runs left by the previous process. It is the only step here that must
    finish before the loops start.
-5. The loops start, and `inventory.RefreshAll` catches the inventory up with the rules in the background.
+5. The loops start. One of them runs `inventory.RefreshAll`, which catches the inventory up with the rules, then
+   `inventory.DeclareMentions`, in the background.
 6. The API listens.
 
 ## Life of a host

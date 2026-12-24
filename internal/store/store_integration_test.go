@@ -6,6 +6,7 @@ import (
 	"context"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/pressly/goose/v3"
 
@@ -89,4 +90,51 @@ func TestTheASNMigrationRepairsExistingRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("down", -94967296)
+}
+
+// 00018 reads the certificates already observed: without them, the names of the
+// inventory in service would wait for the next answer of each service.
+func TestTheMentionsMigrationReadsTheCertificatesKnown(t *testing.T) {
+	ctx := context.Background()
+	st := storetest.New(t)
+	p := migrator(t, st)
+	if _, err := p.DownTo(ctx, 17); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.EnsurePartitions(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Pool.Exec(ctx, `
+		WITH p AS (INSERT INTO program (origin, name, created_at, updated_at) VALUES ('manual', 'Example', now(), now()) RETURNING id),
+		a AS (INSERT INTO asset (program_id, kind, key, host, discovery_source, scope_status, first_seen, last_seen)
+		      SELECT id, 'service', h, h, 'fastrecon', 'in_scope', now(), now() FROM p, unnest(ARRAY['tls', 'plain']) AS h
+		      RETURNING id, program_id, key),
+		c AS (INSERT INTO asset_current (asset_id, program_id, kind, key, host, scope_status, lifecycle, lifecycle_since, first_seen, last_seen)
+		      SELECT id, program_id, 'service', key, key, 'in_scope', 'active', now(), now(), now() FROM a)
+		INSERT INTO observation (asset_id, layer, outcome, data, observed_at, last_confirmed_at)
+		SELECT a.id, 'http', 'ok', d.data::jsonb, d.at, d.at FROM a JOIN (VALUES
+		  ('tls', '{"tls":{"sans":["old.example.com"]}}', now() - interval '1 second'),
+		  ('tls', '{"tls":{"sans":["a.example.com","b.example.com"]}}', now()),
+		  ('plain', '{"status_code":200}', now())) AS d(key, data, at) ON d.key = a.key`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.UpTo(ctx, 18); err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range map[string][]string{"tls": {"a.example.com", "b.example.com"}, "plain": nil} {
+		var got []string
+		if err := st.Pool.QueryRow(ctx, `SELECT cert_names FROM asset_current WHERE key = $1`, key).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: names = %q, want %q", key, got, want)
+		}
+	}
+	// A rollback must not trip over the rows the new source wrote.
+	if _, err := st.Pool.Exec(ctx, `UPDATE asset SET discovery_source = 'mentioned'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.DownTo(ctx, 17); err != nil {
+		t.Errorf("down with mentioned hosts: %v", err)
+	}
 }

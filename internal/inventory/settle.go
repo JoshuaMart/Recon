@@ -157,6 +157,9 @@ func (w *Writer) rand() func() float64 {
 	return w.Rand
 }
 
+// declaredWithin is the time over which declared hosts get their first resolve.
+const declaredWithin = 15 * time.Minute
+
 // SyncSchedule makes a program's due dates follow its scope and state: none
 // outside the perimeter or on an inactive program, and a resolve soon for an
 // in-scope host that has none.
@@ -167,7 +170,7 @@ func SyncSchedule(ctx context.Context, q *sqlcgen.Queries, programID uuid.UUID, 
 	if _, err := q.ClearProgramSchedule(ctx, programID); err != nil {
 		return err
 	}
-	if _, err := q.FillProgramSchedule(ctx, sqlcgen.FillProgramScheduleParams{ID: programID, Now: now, JitterSeconds: (15 * time.Minute).Seconds()}); err != nil {
+	if _, err := q.FillProgramSchedule(ctx, sqlcgen.FillProgramScheduleParams{ID: programID, Now: now, JitterSeconds: declaredWithin.Seconds()}); err != nil {
 		return err
 	}
 	if _, err := q.ClearRenderSchedule(ctx, programID); err != nil {

@@ -112,6 +112,21 @@ end of the run, the wildcard's date, the notification. An error on one host drop
 A recon never counts a failure and never moves an asset toward a death: `Settle` takes `Verify: false`
 ([P1](../guide/principles.md#p1-absence-of-proof-is-not-proof-of-absence)).
 
+## Mentions
+
+`DeclareMentions` (`internal/inventory/mentions.go`) declares the hosts that certificates and pages name. It is a loop
+of its own (`followInventory`), not a step of the ingestion.
+
+- **It reads `asset_current`, not the reports**: `cert_names`, `external_hosts` and `redirect_hosts`. So a new wildcard
+  finds what was seen before it, and a report or a render is never slowed.
+- `MentionedHosts` only narrows: names under a wildcard in force of an active program, not known yet, from assets
+  that are not archived. **The classifier decides the scope**, exclusions included.
+- **An excluded name is stored nowhere, so it comes back at each pass.** It is told apart before any transaction, and
+  the query has no limit: with one, excluded names would fill it and hide the others.
+- **One transaction per host**, as for a certificate name. Several would take locks in another order than a report,
+  and PostgreSQL would drop one of the two.
+- The names are written by the target: each certificate or page gives `mentionsPerAsset` at most.
+
 ## Canonical names
 
 Every key and comparison goes through `internal/canon`.
@@ -141,6 +156,7 @@ sorted order, so the choice is stable.
 | `ingest_test.go`, `report_test.go` | the perimeter of each kind of run, another schema major refused, which escapes `dropNUL` removes |
 | `canon_test.go`, `geoip_test.go` | canonical forms; a missing or damaged file, and lookups where the files are present |
 | `internal/inventory/inventory_integration_test.go` | `asset` and `asset_current` agree after each write, two writers of one asset, what moves `last_changed` |
+| `internal/inventory/mentions_integration_test.go` | which names are declared, for which program, nothing from an exclusion, a pause, a closed rule or an archived asset |
 | `internal/inventory/declare_integration_test.go` | the lineage of a declared URL, addresses, a bad entry writes nothing |
 | `internal/runs/runs_integration_test.go` | an identical or noisy report writes nothing, changes, degraded runs |
 | `internal/runs/ingestion_integration_test.go` | a NUL, a garbled or repeated host, a recon that measures no absence and takes no service down, first dates, sightings, only a new answer is rendered, a rule written meanwhile |
