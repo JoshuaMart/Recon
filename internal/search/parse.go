@@ -56,7 +56,7 @@ func group(n Node, underNot bool) string {
 	switch n.(type) {
 	case Or:
 		return "(" + n.String() + ")"
-	case And:
+	case And, Not:
 		if underNot {
 			return "(" + n.String() + ")"
 		}

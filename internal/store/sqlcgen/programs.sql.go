@@ -157,6 +157,31 @@ func (q *Queries) ListSyncedPrograms(ctx context.Context) ([]Program, error) {
 	return items, nil
 }
 
+const lockProgram = `-- name: LockProgram :one
+SELECT id, origin, platform, slug, name, bounty, state, archived_by, auto_scan, created_at, updated_at FROM program WHERE id = $1 FOR NO KEY UPDATE
+`
+
+// Read to be written. Not FOR UPDATE: that would wait for the report being
+// ingested, whose rows reference the program.
+func (q *Queries) LockProgram(ctx context.Context, id uuid.UUID) (Program, error) {
+	row := q.db.QueryRow(ctx, lockProgram, id)
+	var i Program
+	err := row.Scan(
+		&i.ID,
+		&i.Origin,
+		&i.Platform,
+		&i.Slug,
+		&i.Name,
+		&i.Bounty,
+		&i.State,
+		&i.ArchivedBy,
+		&i.AutoScan,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
 const setProgramState = `-- name: SetProgramState :exec
 UPDATE program SET state = $2, archived_by = $3, updated_at = $4::timestamptz WHERE id = $1
 `

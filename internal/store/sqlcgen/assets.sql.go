@@ -219,7 +219,7 @@ type SetDNSCurrentParams struct {
 	Cname    []string     `json:"cname"`
 	Swept    bool         `json:"swept"`
 	Cdn      *string      `json:"cdn"`
-	Asn      *int32       `json:"asn"`
+	Asn      *int64       `json:"asn"`
 	AsnOrg   *string      `json:"asn_org"`
 	Country  *string      `json:"country"`
 }
@@ -258,7 +258,7 @@ type SetHTTPCurrentParams struct {
 	Scheme     *string      `json:"scheme"`
 	Ips        []netip.Addr `json:"ips"`
 	Cdn        *string      `json:"cdn"`
-	Asn        *int32       `json:"asn"`
+	Asn        *int64       `json:"asn"`
 	AsnOrg     *string      `json:"asn_org"`
 	Country    *string      `json:"country"`
 }

@@ -9,6 +9,11 @@ ORDER BY lower(p.name), p.id;
 -- name: GetProgram :one
 SELECT * FROM program WHERE id = $1;
 
+-- Read to be written. Not FOR UPDATE: that would wait for the report being
+-- ingested, whose rows reference the program.
+-- name: LockProgram :one
+SELECT * FROM program WHERE id = $1 FOR NO KEY UPDATE;
+
 -- name: CreateManualProgram :one
 INSERT INTO program (origin, platform, name, auto_scan, created_at, updated_at)
 VALUES ('manual', sqlc.narg(platform), $1, sqlc.narg(auto_scan), sqlc.arg(now)::timestamptz, sqlc.arg(now)::timestamptz)

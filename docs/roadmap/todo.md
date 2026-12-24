@@ -25,9 +25,6 @@ They lose data, stop a loop, or write something false in the inventory.
 
 | Bug | Case | Where |
 |---|---|---|
-| Some queries answer 500 ✓ | `title:/a(?i:b)/` passes Go's check and PostgreSQL refuses it; `asn:4200000000` does not fit the column. A saved search with one never alerts | `text` and `number` in `internal/search/compile.go` |
-| Editing the note of an apex rule makes a new wildcard | its recon history is lost, the certificate feed is back on, and a recon is queued under `on_new` | `patchRule` in `internal/api/programs.go` |
-| CSV cells can be formulas | a target's title starting with `=` runs in the spreadsheet | `searchExport` in `internal/api/search.go` |
 
 ### Small
 
@@ -36,14 +33,10 @@ They lose data, stop a loop, or write something false in the inventory.
 | The header reads "All services up" while the database is down | `summary` in `Header.svelte` |
 | Candidate runs are titled "Verification", and have no filter | `runs/+page.svelte`, `runs/[id]/+page.svelte` |
 | A run's page lacks its wildcard, and its sources show an index as their name | `GetRun` in `runs.sql`, `sources` in `runs/[id]/+page.svelte` |
-| `current.headers` of an asset comes out in base64 | `getAsset` in `internal/api` |
 | A tag with a space links to a wrong search, and terms are quoted by hand | `assets/[id]/+page.svelte`, `programs/[id]/+page.svelte`: use `quote` |
 | "Did you mean" does nothing for a mistake in `has:` | `errSuggest` in `routes/+page.svelte` |
 | A facet or a chip breaks a query with a top level `OR`, or a regular expression with a space | `web/src/lib/query.ts` works on text, not on the parsed query |
-| A double negation prints as `--cdn:*`, which does not parse | `Not.String` in `internal/search/parse.go` |
-| Two edits of a program at once, or an edit during a sync, lose one | `patchProgram` reads before its transaction |
 | The untracked list fails to display if one value has two types | `programs/[id]/+page.svelte`, keyed by value |
-| An unknown `view` is accepted by facets and exports | `internal/search/run.go` |
 
 ## Decisions to take
 

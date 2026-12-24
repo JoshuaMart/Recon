@@ -21,7 +21,8 @@ and nothing else should:
   know is untracked, even if the value is a valid host.
 - A URL with neither path nor port becomes an `fqdn` rule, or a `cidr` one for an address. A path or a port
   without a scheme is read as `https://`.
-- Rules are never updated. An edit closes the row and opens another in the same transaction.
+- What a rule means is never updated: an edit closes the row and opens another in the same transaction. Its note
+  is not part of it, and is changed in place.
 - The unique index on open rules includes `origin`: the same rule may be open twice, once from the sync and
   once local. An apex open under both origins has **two wildcards**.
 
@@ -100,7 +101,7 @@ rules gave them. The callers are the sync, `openRule` and `patchRule` in `intern
 `scope.OpenRule` creates the `wildcard` row, one per include apex **rule**, not per apex. Do not call the
 generated `OpenRule` directly.
 
-- A reopened rule, or an edited one even if only its note changed, is a new row: no recon history,
+- A reopened rule, or an edited one, is a new row: no recon history,
   `ct_watch` back on, and a recon queued under `on_new`.
 - An asset keeps the wildcard that first found it. `assets_found` is recomputed when a recon ends and counts
   hosts only, so a new wildcard on a known apex starts near zero.

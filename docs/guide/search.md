@@ -37,7 +37,7 @@ included: add `scope:in -state:archived` to leave them out.
 - **A negation keeps what has no value.** `-cdn:cloudflare` matches the assets behind another CDN and those
   behind none.
 - A query holds at most 4096 bytes, a regular expression 200. Expressions run in PostgreSQL after
-  a check by Go, so keep to what both read the same way, without lookahead or `\b`.
+  a check by Go: what either refuses is an error, and `\b` does not mean the same to both.
 
 ### Dates
 
@@ -204,8 +204,8 @@ or more, like a public script or `PHPSESSID`.
 | JSON lines | one object per asset, with everything a result shows |
 
 An export stops at 100 000 assets, without saying so. It lists the matching assets themselves: in the hosts
-view, the matching services are not folded into their host. CSV cells hold titles written by the targets:
-import them as text in a spreadsheet.
+view, the matching services are not folded into their host. In CSV, a cell that a spreadsheet would run as a formula
+starts with a `'`: titles are written by the targets.
 
 ## Saved searches
 

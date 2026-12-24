@@ -2,6 +2,7 @@ package search
 
 import (
 	"fmt"
+	"math"
 	"net/netip"
 	"regexp"
 	"slices"
@@ -279,14 +280,14 @@ func (c *compiler) number(f Field, field string, v Value) (string, error) {
 		}
 		return f.column + " BETWEEN " + c.arg(d*100) + " AND " + c.arg(d*100+99), nil
 	}
-	lo, err := strconv.Atoi(v.Lit)
+	lo, err := c.integer(f, field, v.Lit)
 	if err != nil {
-		return "", c.bad(field, "%q is not a number", v.Lit)
+		return "", err
 	}
 	if v.To != "" {
-		hi, err := strconv.Atoi(v.To)
+		hi, err := c.integer(f, field, v.To)
 		if err != nil {
-			return "", c.bad(field, "%q is not a number", v.To)
+			return "", err
 		}
 		return f.column + " BETWEEN " + c.arg(lo) + " AND " + c.arg(hi), nil
 	}
@@ -295,6 +296,23 @@ func (c *compiler) number(f Field, field string, v Value) (string, error) {
 		op = "="
 	}
 	return f.column + " " + op + " " + c.arg(lo), nil
+}
+
+// integer reads a number its column can hold: past it, PostgreSQL refuses the
+// parameter, which would read as a fault of ours.
+func (c *compiler) integer(f Field, field, lit string) (int, error) {
+	n, err := strconv.Atoi(lit)
+	if err != nil {
+		return 0, c.bad(field, "%q is not a number", lit)
+	}
+	limit := math.MaxInt32
+	if f.Name == "asn" {
+		limit = math.MaxUint32
+	}
+	if n > limit || n < -limit {
+		return 0, c.bad(field, "%s is out of range", lit)
+	}
+	return n, nil
 }
 
 func (c *compiler) ip(col, field string, v Value) (string, error) {

@@ -240,7 +240,7 @@ func (g *ingester) host(ctx context.Context, h Host) error {
 	nw := g.in.GeoIP.First(ips)
 	if err := g.w.Q.SetDNSCurrent(ctx, sqlcgen.SetDNSCurrentParams{
 		AssetID: host.ID, DnsState: &dnsState, Ips: ips, Cname: dns.CNAME, Swept: tcp != nil, Cdn: cdn,
-		Asn: optInt32(nw.ASN), AsnOrg: optStr(nw.ASOrg), Country: optStr(nw.Country),
+		Asn: optInt64(nw.ASN), AsnOrg: optStr(nw.ASOrg), Country: optStr(nw.Country),
 	}); err != nil {
 		return err
 	}
@@ -432,7 +432,7 @@ func (g *ingester) service(ctx context.Context, hostID uuid.UUID, name string, p
 	if err := g.w.Q.SetHTTPCurrent(ctx, sqlcgen.SetHTTPCurrentParams{
 		AssetID: svc.ID, HttpState: &httpState, StatusCode: optInt32(d.StatusCode), Title: optStr(d.Title),
 		Server: optStr(d.Server), FinalUrl: optStr(d.FinalURL), Scheme: optStr(d.Scheme), Ips: ips, Cdn: cdn,
-		Asn: optInt32(nw.ASN), AsnOrg: optStr(nw.ASOrg), Country: optStr(nw.Country),
+		Asn: optInt64(nw.ASN), AsnOrg: optStr(nw.ASOrg), Country: optStr(nw.Country),
 	}); err != nil {
 		return err
 	}
@@ -590,6 +590,14 @@ func optInt32(v int) *int32 {
 		return nil
 	}
 	n := int32(v) //nolint:gosec // an HTTP status code
+	return &n
+}
+
+func optInt64(v int) *int64 {
+	if v == 0 {
+		return nil
+	}
+	n := int64(v)
 	return &n
 }
 

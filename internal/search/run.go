@@ -91,8 +91,16 @@ func scanRow(rows pgx.Rows, extra ...any) (Row, error) {
 	return r, err
 }
 
-// prepare parses and compiles, and adds the view's narrowing.
-func prepare(req Request) (Node, Compiled, error) {
+// prepare parses and compiles, and adds the view's narrowing. It fills in the
+// default view, and refuses one it does not know.
+func prepare(req *Request) (Node, Compiled, error) {
+	switch req.View {
+	case "":
+		req.View = ViewServices
+	case ViewServices, ViewHosts, ViewAssets:
+	default:
+		return nil, Compiled{}, &QueryError{Kind: "bad_value", Field: "view", Detail: "view is services, hosts or assets"}
+	}
 	n, err := Parse(req.Query)
 	if err != nil {
 		return nil, Compiled{}, err
@@ -133,16 +141,12 @@ func decodeCursor(view, s string) (time.Time, uuid.UUID, error) {
 
 // Search runs one page, newest first.
 func Search(ctx context.Context, pool *pgxpool.Pool, req Request) (Page, error) {
-	switch req.View {
-	case "":
-		req.View = ViewServices
-	case ViewServices, ViewHosts, ViewAssets:
-	default:
-		return Page{}, &QueryError{Kind: "bad_value", Field: "view", Detail: "view is services, hosts or assets"}
-	}
 	req.Limit = min(max(req.Limit, 1), 500)
-	n, c, err := prepare(req)
+	n, c, err := prepare(&req)
 	if err != nil {
+		return Page{}, err
+	}
+	if err := checkRegexes(ctx, pool, n); err != nil {
 		return Page{}, err
 	}
 	page := Page{View: req.View, Limit: req.Limit, Rows: []Row{}}
@@ -233,11 +237,11 @@ var facets = []struct {
 // frequent of each, in one query: the filter is evaluated once, into a
 // materialized set every facet counts over.
 func Facets(ctx context.Context, pool *pgxpool.Pool, req Request) (map[string][]Count, error) {
-	if req.View == "" {
-		req.View = ViewServices
-	}
-	_, c, err := prepare(req)
+	n, c, err := prepare(&req)
 	if err != nil {
+		return nil, err
+	}
+	if err := checkRegexes(ctx, pool, n); err != nil {
 		return nil, err
 	}
 	parts := make([]string, 0, len(facets))
@@ -275,10 +279,13 @@ SELECT f, v, n FROM (
 }
 
 // Validate parses and compiles a request without running it, so a refusal can
-// be answered before a streamed body starts.
-func Validate(req Request) error {
-	_, _, err := prepare(req)
-	return err
+// be answered before a streamed body starts or a search is saved.
+func Validate(ctx context.Context, db Querier, req Request) error {
+	n, _, err := prepare(&req)
+	if err != nil {
+		return err
+	}
+	return checkRegexes(ctx, db, n)
 }
 
 // MaxExport bounds an export.
@@ -293,10 +300,7 @@ const selectLight = `ac.asset_id, ac.program_id, p.name, ac.kind, ac.key, ac.hos
 // Export streams every matching row to fn, up to MaxExport. light skips the
 // technologies and thumbnails.
 func Export(ctx context.Context, pool *pgxpool.Pool, req Request, light bool, fn func(Row) error) error {
-	if req.View == "" {
-		req.View = ViewServices
-	}
-	_, c, err := prepare(req)
+	_, c, err := prepare(&req)
 	if err != nil {
 		return err
 	}
@@ -363,10 +367,7 @@ var ErrTooManyMatches = errors.New("the search selects too many assets to alert 
 // hosts view answers with hosts, the others with the matching assets. Past
 // MaxMatches it answers ErrTooManyMatches rather than a partial list.
 func Matches(ctx context.Context, db Querier, req Request) ([]uuid.UUID, error) {
-	if req.View == "" {
-		req.View = ViewServices
-	}
-	_, c, err := prepare(req)
+	_, c, err := prepare(&req)
 	if err != nil {
 		return nil, err
 	}

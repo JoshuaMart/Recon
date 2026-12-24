@@ -91,7 +91,8 @@ auto-scan queues one when a wildcard appears.
 | `on_new` | one recon is queued |
 
 Each program can override it. A wildcard that appears while its program is paused or archived is not queued
-later. A rule that is closed, then opened again, starts a new wildcard with no history.
+later. A rule that is closed, then opened again, starts a new wildcard with no history; editing the note
+of a rule changes nothing else.
 
 ## Program states
 

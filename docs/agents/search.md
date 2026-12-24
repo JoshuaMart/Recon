@@ -58,7 +58,7 @@ one row, which is what binds a version to its technology.
 - The hosts view matches assets first, then folds them by program and host. A host is returned when any
   asset on it matches, the host itself included.
 - `Facets` and `Export` do not fold: in the hosts view they count and list the matching assets.
-- Only `Search` checks the view's name. `Facets`, `Export` and `Validate` take an unknown one as `assets`.
+- `prepare` fills in the default view and refuses an unknown one, for every read.
 - Saved searches accept `services` and `hosts` only, by a check in the API and one in the table.
 
 ## Cursors
@@ -102,8 +102,11 @@ pass to pass, and read as assets entering.
 
 ## Pitfalls
 
-- **A regular expression is checked by Go and run by PostgreSQL.** The dialects differ: `\b` is a word
-  boundary in Go and a backspace in PostgreSQL, and `(?i:x)` passes the check, then fails in the database.
+- **A regular expression is checked by Go, then by PostgreSQL** (`checkRegexes`), which runs it: `(?i:x)` passes
+  the first and not the second. The dialects still differ on what both accept: `\b` is a word boundary in Go and
+  a backspace in PostgreSQL. A new read of the language must call it, or a bad expression is a `500`.
+- **A number is bounded by its column** (`integer`): past it, PostgreSQL refuses the parameter. `asn` is a
+  `bigint`, since AS numbers go up to 4294967295.
 - **Most fields have no index.** Globs, `lower(column)` and `unnest` read the table. The GIN indexes on
   scripts and cookies serve the pivot counts (`@>`), not `script:` or `cookie:`.
 - **Quoting does not make `*` literal.** No syntax does.
@@ -122,4 +125,4 @@ pass to pass, and read as assets entering.
   code spans of one line is read as a query.
 - `internal/api`: the routes, export formats, `change:` refused outside the feed, marking as seen.
 - No test: facets and exports in the hosts view, paging through the feed, ignored assets left out of the
-  unseen ones, an expression Go accepts and PostgreSQL refuses, `web/src/lib/query.ts`.
+  unseen ones.

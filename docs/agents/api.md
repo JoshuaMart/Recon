@@ -68,8 +68,7 @@ back to `serve` still delivers. The rest of the contract is in [Runs](runs.md).
 
 **Several answers are generated rows, sent as they are**: `current` in the asset view, triage, saved searches,
 notifications, active runs. A new column in those tables is a new field of the API. A `jsonb` column is a
-`[]byte` in Go, which encodes as base64: pass it through `raw`. `current.headers` is not, and comes out in
-base64.
+`[]byte` in Go, which encodes as base64: pass it through `raw`, as `currentView` does for `headers`.
 
 ## Writes
 
@@ -77,8 +76,8 @@ base64.
   are sent after the commit.
 - A handler that has already answered inside `inTx` returns `errHandled`: the transaction is rolled back and
   nothing more is written.
-- Read, change, write needs the row locked. `patchTriage` and `patchSavedSearch` do it. `patchProgram` reads
-  before its transaction, so two edits at once can lose one.
+- Read, change, write needs the row locked. `patchTriage`, `patchSavedSearch` and `patchProgram` do
+  it, the last one with `FOR NO KEY UPDATE`: `FOR UPDATE` would wait for a report being ingested.
 - A rule write calls `inventory.Refresh` in the same transaction, a program state change calls
   `inventory.SyncSchedule`: scope and due dates never lag behind what the answer says.
 - `readJSON` refuses unknown fields and accepts an empty body. A field where `null` differs from absent is a
@@ -97,7 +96,8 @@ Both are keysets in base64, built in `internal/search`, and newest first:
 A cursor does not hold the query: sent with another one, it silently skips. An offset would repeat or lose
 rows while scans insert.
 
-`searchExport` calls `search.Validate` before the first byte, so a bad query is still a `400`. An error after
+`searchExport` calls `search.Validate` before the first byte, so a bad query is still a `400`. Its CSV cells go
+through `cell`, which keeps a target's title from being run as a formula. An error after
 that truncates the body of a `200`, and only the log says so.
 
 ## Add a route
@@ -120,7 +120,7 @@ Never add a `DELETE` on a program, a rule or an asset
 | bearer, cookie, origin, tampering, expiry, key change | `auth_test.go` |
 | an unknown API path is a JSON 404, not the page | `server_test.go` |
 | run tokens, their purpose, the `409` on a second copy | `internal/runs/token_test.go`, `internal/runs/jobs_integration_test.go` |
-| programs, rules, search, export, triage at once from two clients | `programs_integration_test.go` |
+| programs, rules, search, export, triage and program edits at once from two clients, a note edited, JSON columns | `programs_integration_test.go` |
 | saved searches, feed, mark as seen, probe, activity | `console_integration_test.go` |
 
 Not covered: that every route but the public ones refuses a request without a credential (only

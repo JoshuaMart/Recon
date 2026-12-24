@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net"
 	"net/http"
@@ -150,7 +151,7 @@ type savedSearchBody struct {
 
 // apply merges the body into cur and checks the result: a saved query the
 // language refuses would fail every time it is opened.
-func (b savedSearchBody) apply(cur *sqlcgen.SavedSearch, now time.Time) (string, bool) {
+func (b savedSearchBody) apply(ctx context.Context, db search.Querier, cur *sqlcgen.SavedSearch, now time.Time) (string, bool) {
 	if b.Name != nil {
 		cur.Name = strings.TrimSpace(*b.Name)
 	}
@@ -169,7 +170,7 @@ func (b savedSearchBody) apply(cur *sqlcgen.SavedSearch, now time.Time) (string,
 	case !slices.Contains([]string{"services", "hosts"}, cur.View):
 		return "view is services or hosts", false
 	}
-	if err := search.Validate(search.Request{Query: cur.Query, View: cur.View, Limit: 1, Now: now}); err != nil {
+	if err := search.Validate(ctx, db, search.Request{Query: cur.Query, View: cur.View, Limit: 1, Now: now}); err != nil {
 		return "query: " + err.Error(), false
 	}
 	return "", true
@@ -198,7 +199,7 @@ func (s *server) createSavedSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cur := sqlcgen.SavedSearch{View: "services"}
-	if msg, ok := body.apply(&cur, s.now()); !ok {
+	if msg, ok := body.apply(r.Context(), s.Store.Pool, &cur, s.now()); !ok {
 		writeError(w, http.StatusBadRequest, "bad_field", msg)
 		return
 	}
@@ -236,7 +237,7 @@ func (s *server) patchSavedSearch(w http.ResponseWriter, r *http.Request) {
 			return 0, nil, err
 		}
 		wasAlert := cur.Alert
-		if msg, ok := body.apply(&cur, s.now()); !ok {
+		if msg, ok := body.apply(r.Context(), s.Store.Pool, &cur, s.now()); !ok {
 			writeError(w, http.StatusBadRequest, "bad_field", msg)
 			return 0, nil, errHandled
 		}
