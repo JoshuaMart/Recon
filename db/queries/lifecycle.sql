@@ -14,10 +14,17 @@ SET next_resolve_at = sqlc.narg(next_resolve_at), next_full_at = sqlc.narg(next_
     last_checked_at = COALESCE(sqlc.narg(checked_at), last_checked_at)
 WHERE asset_id = $1;
 
--- The program holding the oldest due date, among active programs.
+-- A host with no date is not probed, and gets none here.
+-- name: BringFullForward :exec
+UPDATE asset_current SET next_full_at = LEAST(next_full_at, sqlc.arg(at)::timestamptz)
+WHERE asset_id = $1 AND next_full_at IS NOT NULL;
+
+-- The program holding the oldest due date, among active programs that are not
+-- waiting after a failed run.
 -- name: NextDueProgram :one
 SELECT ac.program_id FROM asset_current ac JOIN program p ON p.id = ac.program_id
 WHERE p.state = 'active' AND ac.kind = 'fqdn' AND NOT ac.ct_lane
+  AND NOT COALESCE(ac.program_id = ANY(sqlc.arg(waiting)::uuid[]), false) -- NULL when nothing waits
   AND (ac.next_full_at <= sqlc.arg(now)::timestamptz OR ac.next_resolve_at <= sqlc.arg(now)::timestamptz)
 ORDER BY LEAST(COALESCE(ac.next_full_at, 'infinity'), COALESCE(ac.next_resolve_at, 'infinity')), ac.asset_id
 LIMIT 1;

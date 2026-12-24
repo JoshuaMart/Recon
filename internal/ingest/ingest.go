@@ -16,6 +16,7 @@ import (
 	"github.com/JoshuaMart/recon/internal/enrich"
 	"github.com/JoshuaMart/recon/internal/inventory"
 	"github.com/JoshuaMart/recon/internal/lifecycle"
+	"github.com/JoshuaMart/recon/internal/scope"
 	"github.com/JoshuaMart/recon/internal/store/sqlcgen"
 )
 
@@ -81,7 +82,12 @@ type ingester struct {
 
 // Ingest writes a report into the inventory, inside q's transaction.
 func Ingest(ctx context.Context, q *sqlcgen.Queries, in Input) (Summary, error) {
-	c, _, err := inventory.Rules(ctx, q, in.Run.ProgramID)
+	c, rules, err := inventory.Rules(ctx, q, in.Run.ProgramID)
+	if err != nil {
+		return Summary{}, err
+	}
+	// Paused while the run was out: its hosts must not get dates back.
+	p, err := q.GetProgram(ctx, in.Run.ProgramID)
 	if err != nil {
 		return Summary{}, err
 	}
@@ -89,7 +95,7 @@ func Ingest(ctx context.Context, q *sqlcgen.Queries, in Input) (Summary, error) 
 		in: in,
 		w: &inventory.Writer{
 			Q: q, ProgramID: in.Run.ProgramID, Classifier: c, RunID: &in.Run.ID, Now: in.Now,
-			ProgramActive: true, Cadences: in.Cadences, Rand: in.Rand,
+			ProgramActive: p.State == "active", Cadences: in.Cadences, Rand: in.Rand,
 		},
 		ver:  in.Report.Run.Version,
 		seen: map[string]bool{},
@@ -126,10 +132,32 @@ func Ingest(ctx context.Context, q *sqlcgen.Queries, in Input) (Summary, error) 
 			return Summary{}, err
 		}
 	}
+	// A rule written while the report was being taken could not see what this
+	// transaction writes: classify again with the rules in force now.
+	if _, after, err := inventory.Rules(ctx, q, in.Run.ProgramID); err != nil {
+		return Summary{}, err
+	} else if !sameRules(rules, after) {
+		if _, err := inventory.Reclassify(ctx, q, in.Run.ProgramID, in.Now); err != nil {
+			return Summary{}, err
+		}
+	}
 	if g.sum.ObsSubmitted > 0 {
 		g.sum.DedupRate = float64(g.sum.ObsSubmitted-g.sum.ObsWritten) / float64(g.sum.ObsSubmitted)
 	}
 	return g.sum, nil
+}
+
+func sameRules(a, b []scope.Rule) bool {
+	in := make(map[scope.Rule]bool, len(a))
+	for _, r := range a {
+		in[r] = true
+	}
+	for _, r := range b {
+		if !in[r] {
+			return false
+		}
+	}
+	return len(a) == len(b)
 }
 
 // inPerimeter is the scanner kept honest: a recon reports on its wildcard, a
@@ -313,6 +341,9 @@ func (g *ingester) services(ctx context.Context, hostID uuid.UUID, name string, 
 		if _, _, err := g.settle(ctx, s.ID, inventory.KindService, map[string]string{"http": outcome}, false); err != nil {
 			return err
 		}
+		if err := g.recheck(ctx, hostID, s.ID, outcome); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -344,8 +375,19 @@ func (g *ingester) service(ctx context.Context, hostID uuid.UUID, name string, p
 		if err := g.observe(ctx, svc.ID, "http", Error, map[string]any{"http": "no_answer"}); err != nil {
 			return err
 		}
-		_, _, err := g.settle(ctx, svc.ID, inventory.KindService, map[string]string{"http": Error}, svc.New)
-		return err
+		_, after, err := g.settle(ctx, svc.ID, inventory.KindService, map[string]string{"http": Error}, svc.New)
+		if err != nil {
+			return err
+		}
+		if after == lifecycle.Inactive || after == lifecycle.Archived {
+			// It died with its host, and its port is open again: known, and
+			// not confirmed to be a web service, as on the first day.
+			if err := g.w.SetLifecycle(ctx, svc.ID, lifecycle.Candidate); err != nil {
+				return err
+			}
+			g.counted(after, lifecycle.Candidate)
+		}
+		return nil
 	}
 	d := normalizeHTTP(p.HTTP)
 	outcome := OK
@@ -366,6 +408,9 @@ func (g *ingester) service(ctx context.Context, hostID uuid.UUID, name string, p
 	if _, _, err := g.settle(ctx, svc.ID, inventory.KindService, map[string]string{"http": outcome}, svc.New); err != nil {
 		return err
 	}
+	if err := g.recheck(ctx, hostID, svc.ID, outcome); err != nil {
+		return err
+	}
 	httpState := "responding"
 	if outcome == Fail {
 		httpState = "dead_origin"
@@ -383,6 +428,28 @@ func (g *ingester) service(ctx context.Context, hostID uuid.UUID, name string, p
 	}
 	// The trigger checks scope and program state itself.
 	return g.triggerRender(ctx, svc.ID)
+}
+
+// recheck brings the host's next full forward while a service of a verified
+// host is failing, until its death is confirmed.
+func (g *ingester) recheck(ctx context.Context, hostID, serviceID uuid.UUID, outcome string) error {
+	if outcome != Fail || !g.in.verify() {
+		return nil
+	}
+	cur, err := g.w.Q.GetAssetCurrent(ctx, serviceID)
+	if err != nil || cur.Lifecycle != lifecycle.Flapping {
+		return err
+	}
+	layers, err := g.w.Q.GetLayers(ctx, serviceID)
+	if err != nil {
+		return err
+	}
+	for _, l := range layers {
+		if l.Layer == "http" {
+			return g.w.Recheck(ctx, hostID, int(l.InformativeFailures))
+		}
+	}
+	return nil
 }
 
 func (g *ingester) settle(ctx context.Context, id uuid.UUID, kind string, outcomes map[string]string, isNew bool) (before, after string, err error) {

@@ -138,6 +138,11 @@ func (s *Scheduler) Pass(ctx context.Context) error {
 	if err := s.archiveStale(ctx); err != nil {
 		return err
 	}
+	if n, err := s.Store.Q.DropStrandedRuns(ctx, s.now()); err != nil {
+		return err
+	} else if n > 0 {
+		s.Log.InfoContext(ctx, "queued runs of inactive programs dropped", "count", n)
+	}
 	// The CT lane runs whether verification is on or not: it only ever
 	// probes the names a certificate brought.
 	if err := s.enqueueCandidate(ctx); err != nil {
@@ -239,7 +244,11 @@ func (s *Scheduler) execute(callCtx context.Context, r sqlcgen.Run) {
 // running at a time.
 func (s *Scheduler) enqueueVerification(ctx context.Context) error {
 	now := s.now()
-	programID, err := s.Store.Q.NextDueProgram(ctx, now)
+	waiting, err := s.Store.Q.WaitingPrograms(ctx, sqlcgen.WaitingProgramsParams{Kind: "verification", Now: now})
+	if err != nil {
+		return err
+	}
+	programID, err := s.Store.Q.NextDueProgram(ctx, sqlcgen.NextDueProgramParams{Now: now, Waiting: waiting})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -274,7 +283,11 @@ func (s *Scheduler) enqueueVerification(ctx context.Context) error {
 // holding the oldest of them, full before resolve.
 func (s *Scheduler) enqueueCandidate(ctx context.Context) error {
 	now := s.now()
-	programID, err := s.Store.Q.NextDueCTProgram(ctx, now)
+	waiting, err := s.Store.Q.WaitingPrograms(ctx, sqlcgen.WaitingProgramsParams{Kind: "candidate", Now: now})
+	if err != nil {
+		return err
+	}
+	programID, err := s.Store.Q.NextDueCTProgram(ctx, sqlcgen.NextDueCTProgramParams{Now: now, Waiting: waiting})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -328,14 +341,14 @@ func (s *Scheduler) ctLane(ctx context.Context, q *sqlcgen.Queries, r sqlcgen.Ru
 			}
 			if err := notify.Enqueue(ctx, q, notify.Event{
 				Kind: notify.KindCTLive, Group: "ct:" + r.ProgramID.String(), Title: p.Name, Items: items, Count: len(live),
-				Link:   strings.TrimRight(s.PublicURL, "/") + "/?q=" + url.QueryEscape("source:certstream program:"+search.Quote(p.Name)),
+				Link:   strings.TrimRight(s.PublicURL, "/") + "/?view=hosts&q=" + url.QueryEscape("source:certstream program:"+search.Quote(p.Name)),
 				Window: notify.CTWindow,
 			}, now); err != nil {
 				return err
 			}
 		}
 	}
-	_, err := q.LeaveCTLane(ctx, sqlcgen.LeaveCTLaneParams{ProgramID: r.ProgramID, Hosts: r.Targets, AfterFull: full})
+	_, err := q.LeaveCTLane(ctx, sqlcgen.LeaveCTLaneParams{ProgramID: r.ProgramID, Hosts: r.Targets, AfterFull: full, Now: now})
 	return err
 }
 
@@ -345,21 +358,27 @@ func (s *Scheduler) archiveStale(ctx context.Context) error {
 	if s.ArchiveAfter <= 0 {
 		return nil
 	}
+	tx, err := s.Store.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	q := s.Store.Q.WithTx(tx)
 	now := s.now()
-	rows, err := s.Store.Q.ArchiveStale(ctx, sqlcgen.ArchiveStaleParams{Before: now.Add(-s.ArchiveAfter), Now: now})
+	rows, err := q.ArchiveStale(ctx, sqlcgen.ArchiveStaleParams{Before: now.Add(-s.ArchiveAfter), Now: now})
 	if err != nil {
 		return err
 	}
 	for _, r := range rows {
 		before, _ := json.Marshal(map[string]string{"lifecycle": r.Lifecycle})
 		after, _ := json.Marshal(map[string]string{"lifecycle": "archived"})
-		if err := s.Store.Q.InsertChange(ctx, sqlcgen.InsertChangeParams{
+		if err := q.InsertChange(ctx, sqlcgen.InsertChangeParams{
 			AssetID: r.AssetID, ProgramID: r.ProgramID, Kind: "lifecycle_changed", Before: before, After: after, Now: now,
 		}); err != nil {
 			return err
 		}
 	}
-	return nil
+	return tx.Commit(ctx)
 }
 
 func (s *Scheduler) ports() string {

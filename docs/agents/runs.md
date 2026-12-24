@@ -15,7 +15,8 @@ step that fails also skips the ones after it.
 ```mermaid
 flowchart TD
   T[timeOut: close overdue runs, stop their jobs] --> A[archiveStale: a lifecycle duty, runs even with verification off]
-  A --> C[enqueueCandidate: always] --> V[enqueueVerification: if enabled]
+  A --> D[DropStrandedRuns: close what a pause left queued]
+  D --> C[enqueueCandidate: always] --> V[enqueueVerification: if enabled]
   V --> J["claim on scaleway: recon, verification (StartJobs)"]
   J --> W[watchJobs: once a minute, if Jobs is set]
   W --> S["claim on serve: candidate, plus recon and verification without StartJobs"]
@@ -41,11 +42,11 @@ Targets are frozen when the run is queued. The rules are not: `request` reads th
 exclusion added meanwhile is sent to FastRecon, and a recon whose rule was closed fails.
 
 - **A queued run has no deadline.** With the two global indexes, a verification or candidate run queued for a
-  program that is then paused is never claimed, and blocks that kind for every program until the program is
-  active again.
-- **A failed verification or candidate run has no backoff.** Its hosts are still due, so the next pass queues
-  the same run. A cause that lasts (FastRecon down, a quota, a report ingestion always refuses) repeats every
-  few seconds, or scans the same hosts back to back.
+  program that is then paused would hold that kind for every program: `DropStrandedRuns` closes it at the next
+  pass. A recon only holds its own wildcard, and waits.
+- **A program waits after a failed verification or candidate run** (`WaitingPrograms`): 1 minute, doubled at each
+  failure in a row, 30 at most, per kind. The due dates do not move, so the failures are read from the `run`
+  table. Without it, the next pass queues the same run. A run that never started does not count.
 
 ## Closing a run
 
@@ -141,5 +142,4 @@ FastRecon retries on a 5xx, a 429 or a transport error, never on another 4xx.
 | `jobs_integration_test.go` | delivery through the real routes, second copy, copy during ingestion, restart, switch back to `serve`, timeout stops the job |
 | `scaleway_test.go`, `token_test.go` | request shape, states, definition check, arguments and redaction, token binding |
 
-No test: `Serve` itself (status codes, size limit), the pause of a program with a run queued, repeated
-failures, a job whose ID could not be recorded, the 64 MB limit, an ingestion error answered 500 then retried.
+No test: `Serve` itself (status codes, size limit), a job whose ID could not be recorded, the 64 MB limit, an ingestion error answered 500 then retried.

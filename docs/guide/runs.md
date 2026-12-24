@@ -49,9 +49,10 @@ stateDiagram-v2
 ```
 
 - **A recon that fails is not retried.** You get a message, and its wildcard keeps its old recon date.
-- **A verification or CT run that fails is queued again within seconds**, as its hosts are still due. While
-  FastRecon is down, the Runs screen fills with failures.
-- **A queued run of a paused program waits** until the program is active again.
+- **A verification or CT run that fails is tried again**, as its hosts are still due: after 1 minute, then
+  twice as long at each failure in a row, 30 minutes at most. The other programs do not wait for it.
+- **A queued recon of a paused program waits** until the program is active again. A queued verification or CT
+  run is closed as failed, and its hosts get new dates with the program.
 - **A run cannot be cancelled** from Recon.
 
 ## How long a run may last

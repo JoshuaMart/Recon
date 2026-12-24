@@ -89,7 +89,8 @@ end of the run, the wildcard's date, the notification. An error on one host drop
 - `LockRunningRun` takes the run row `NOWAIT`. A second copy of the report, or a run already timed out, is
   answered with `ErrRunClosed` before any work.
 - One `now` serves the whole report, so its changes share their timestamp: order by `at`, then `id`.
-- There is no lock on the program. A rule written meanwhile is not seen ([Scope](scope.md)).
+- There is no lock on the program. `Ingest` reads the rules again at its end, and classifies the program again
+  when they moved ([Scope](scope.md)).
 - Rows are locked in report order. Two reports of one program that share addresses, or a report and a sync, can
   deadlock. PostgreSQL then aborts one of them, and nothing retries it.
 
@@ -124,5 +125,5 @@ sorted order, so the choice is stable.
 | `internal/runs/jobs_integration_test.go` | a second copy is turned away |
 | `canon_test.go`, `geoip_test.go` | canonical forms; lookups, skipped when the files are absent |
 
-`internal/ingest` has no unit test of its own: its tests need Docker. Not tested: dead origin pages, too many
+`internal/ingest` has no unit test of its own: its tests need Docker. Not tested: too many
 ports, the `cdn` projection, two reports at once.

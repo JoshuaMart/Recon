@@ -56,6 +56,22 @@ func (q *Queries) ArchiveStale(ctx context.Context, arg ArchiveStaleParams) ([]A
 	return items, nil
 }
 
+const bringFullForward = `-- name: BringFullForward :exec
+UPDATE asset_current SET next_full_at = LEAST(next_full_at, $2::timestamptz)
+WHERE asset_id = $1 AND next_full_at IS NOT NULL
+`
+
+type BringFullForwardParams struct {
+	AssetID uuid.UUID `json:"asset_id"`
+	At      time.Time `json:"at"`
+}
+
+// A host with no date is not probed, and gets none here.
+func (q *Queries) BringFullForward(ctx context.Context, arg BringFullForwardParams) error {
+	_, err := q.db.Exec(ctx, bringFullForward, arg.AssetID, arg.At)
+	return err
+}
+
 const clearProgramSchedule = `-- name: ClearProgramSchedule :execrows
 UPDATE asset_current ac SET next_resolve_at = NULL, next_full_at = NULL, backoff_tier = 0
 FROM program p
@@ -341,14 +357,21 @@ func (q *Queries) ListChildServices(ctx context.Context, parentAssetID *uuid.UUI
 const nextDueProgram = `-- name: NextDueProgram :one
 SELECT ac.program_id FROM asset_current ac JOIN program p ON p.id = ac.program_id
 WHERE p.state = 'active' AND ac.kind = 'fqdn' AND NOT ac.ct_lane
-  AND (ac.next_full_at <= $1::timestamptz OR ac.next_resolve_at <= $1::timestamptz)
+  AND NOT COALESCE(ac.program_id = ANY($1::uuid[]), false) -- NULL when nothing waits
+  AND (ac.next_full_at <= $2::timestamptz OR ac.next_resolve_at <= $2::timestamptz)
 ORDER BY LEAST(COALESCE(ac.next_full_at, 'infinity'), COALESCE(ac.next_resolve_at, 'infinity')), ac.asset_id
 LIMIT 1
 `
 
-// The program holding the oldest due date, among active programs.
-func (q *Queries) NextDueProgram(ctx context.Context, now time.Time) (uuid.UUID, error) {
-	row := q.db.QueryRow(ctx, nextDueProgram, now)
+type NextDueProgramParams struct {
+	Waiting []uuid.UUID `json:"waiting"`
+	Now     time.Time   `json:"now"`
+}
+
+// The program holding the oldest due date, among active programs that are not
+// waiting after a failed run.
+func (q *Queries) NextDueProgram(ctx context.Context, arg NextDueProgramParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, nextDueProgram, arg.Waiting, arg.Now)
 	var program_id uuid.UUID
 	err := row.Scan(&program_id)
 	return program_id, err

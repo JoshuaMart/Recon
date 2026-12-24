@@ -161,25 +161,9 @@ func Refresh(ctx context.Context, q *sqlcgen.Queries, p sqlcgen.Program, default
 		}
 	}
 
-	assets, err := q.ListProgramAssets(ctx, p.ID)
-	if err != nil {
+	if res.Reclassified, err = w.reclassify(ctx); err != nil {
 		return res, err
 	}
-	for _, a := range assets {
-		t := scope.Target{Kind: a.Kind, Key: a.Key, Host: a.Host, Port: int(deref(a.Port)), Scheme: derefS(a.Scheme)}
-		status := c.Classify(t)
-		if status == a.ScopeStatus {
-			continue
-		}
-		if err := q.SetAssetScope(ctx, sqlcgen.SetAssetScopeParams{AssetID: a.ID, ScopeStatus: status}); err != nil {
-			return res, err
-		}
-		if err := w.change(ctx, a.ID, "scope_changed", "", map[string]any{"scope": a.ScopeStatus}, map[string]any{"scope": status}); err != nil {
-			return res, err
-		}
-		res.Reclassified++
-	}
-
 	if err := SyncSchedule(ctx, q, p.ID, now); err != nil {
 		return res, err
 	}
@@ -203,6 +187,43 @@ func Refresh(ctx context.Context, q *sqlcgen.Queries, p sqlcgen.Program, default
 		}
 	}
 	return res, nil
+}
+
+// Reclassify gives every asset of a program the status its rules in force give
+// it, and its due dates with it, in the caller's transaction.
+func Reclassify(ctx context.Context, q *sqlcgen.Queries, programID uuid.UUID, now time.Time) (int, error) {
+	c, _, err := Rules(ctx, q, programID)
+	if err != nil {
+		return 0, err
+	}
+	n, err := (&Writer{Q: q, ProgramID: programID, Classifier: c, Now: now}).reclassify(ctx)
+	if err != nil {
+		return n, err
+	}
+	return n, SyncSchedule(ctx, q, programID, now)
+}
+
+func (w *Writer) reclassify(ctx context.Context) (int, error) {
+	assets, err := w.Q.ListProgramAssets(ctx, w.ProgramID)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, a := range assets {
+		t := scope.Target{Kind: a.Kind, Key: a.Key, Host: a.Host, Port: int(deref(a.Port)), Scheme: derefS(a.Scheme)}
+		status := w.Classifier.Classify(t)
+		if status == a.ScopeStatus {
+			continue
+		}
+		if err := w.Q.SetAssetScope(ctx, sqlcgen.SetAssetScopeParams{AssetID: a.ID, ScopeStatus: status}); err != nil {
+			return n, err
+		}
+		if err := w.change(ctx, a.ID, "scope_changed", "", map[string]any{"scope": a.ScopeStatus}, map[string]any{"scope": status}); err != nil {
+			return n, err
+		}
+		n++
+	}
+	return n, nil
 }
 
 func deref(p *int32) int32 {

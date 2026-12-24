@@ -108,9 +108,9 @@ generated `OpenRule` directly.
 
 ## Pitfalls
 
-- **Rules are not versioned with what uses them.** Ingestion reads them once at its start and the CT feed
-  keeps them in memory for `ct.reload`. A write with old rules can put back the old status after a `Refresh`,
-  until the next rule write, the next restart, or the next upsert of that asset.
+- **A rule write and an asset write do not lock each other.** Ingestion reads the rules at its start and again
+  at its end (`Reclassify`), the CT feed with each name. What is left is a rule committed in the instant
+  between that read and the commit: the status stays old until the next rule write, restart or upsert.
 - `inventory.Refresh` declares with source `scopesextractor` on a synced program, even for a local rule.
 - Public suffixes are not checked: `*.co.uk` is accepted as an apex.
 

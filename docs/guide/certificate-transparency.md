@@ -41,7 +41,7 @@ A fresh name is worth minutes, so it has its own lane:
 - **It goes ahead of the queue.** It still waits for the scan in progress: FastRecon takes one run at a time,
   so with the default runner a long recon delays it. The [Scaleway runner](runs.md#where-a-run-executes) moves
   recons elsewhere and keeps the local FastRecon free.
-- **It leaves the lane once a full probe has run on it**, or once it is archived. From then on
+- **It leaves the lane once a full probe has reached it**, or once it is archived. From then on
   [verification](verification.md) keeps it fresh, if it is on.
 
 A name that does not resolve is tried after 1, 5 and 15 minutes, then 1, 6 and 24 hours, then every 3 days.
@@ -53,15 +53,16 @@ certificate with many names makes one message ([Changes and notifications](notif
 ## Keeping the noise out
 
 **The hourly ceiling.** Each program has `ct.max_per_hour` places (40) per clock hour, so a wildcard on shared
-infrastructure cannot flood the inventory. Every name looked at takes a place, including the ones already
-known or excluded. Past the ceiling a name is not kept for later: it is counted as held back, and comes in
+infrastructure cannot flood the inventory. A name already known takes no place; one
+you excluded does, since it is stored. Past the ceiling a name is not kept for later: it is counted as held back, and comes in
 only if another certificate shows it.
 
 **The switch on each wildcard.** On the **Wildcards** screen, the box in the CT column takes one wildcard off
 the feed. Use it for a domain that issues a certificate per customer: it stays in scope, in recon and in
 verification.
 
-A changed switch, a new wildcard or a paused program is followed within a few minutes (`ct.reload`, 5 minutes).
+A changed switch or a new wildcard is followed within a few minutes (`ct.reload`, 5 minutes). A pause or an
+exclusion holds at once.
 
 ## Can the feed see into this wildcard?
 
@@ -92,6 +93,6 @@ The counts start again from zero when a wildcard leaves the feed and comes back.
 |---|---|---|
 | `ct.url` | empty: off. The stack sets its own certstream | the websocket to read |
 | `ct.max_per_hour` | 40 | places per program and clock hour |
-| `ct.reload` | 5m | how often the watched wildcards and their rules are read again |
+| `ct.reload` | 5m | how often the watched wildcards are read again |
 
 Under the hood: [Certificate Transparency](../agents/ct.md)

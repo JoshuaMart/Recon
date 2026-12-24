@@ -114,6 +114,13 @@ func (w *Writer) Settle(ctx context.Context, s Settle) (before, after string, er
 	})
 }
 
+// Recheck brings a host's next full forward for a service of its own that is
+// failing, and never pushes it back.
+func (w *Writer) Recheck(ctx context.Context, hostID uuid.UUID, failures int) error {
+	at := w.cadences().Recheck(failures, w.Now, w.rand())
+	return w.Q.BringFullForward(ctx, sqlcgen.BringFullForwardParams{AssetID: hostID, At: at})
+}
+
 func (w *Writer) cadences() lifecycle.Cadences {
 	if w.Cadences == nil {
 		return lifecycle.DefaultCadences

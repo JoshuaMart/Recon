@@ -3,7 +3,6 @@ package ct
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"sync"
 	"time"
@@ -12,7 +11,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/JoshuaMart/recon/internal/inventory"
-	"github.com/JoshuaMart/recon/internal/scope"
 	"github.com/JoshuaMart/recon/internal/store"
 	"github.com/JoshuaMart/recon/internal/store/sqlcgen"
 )
@@ -42,7 +40,6 @@ type Stream struct {
 
 	mu        sync.Mutex
 	index     Index
-	rules     map[uuid.UUID]*scope.Classifier
 	loaded    time.Time
 	cache     cache
 	hour      time.Time
@@ -291,7 +288,7 @@ func (s *Stream) Flush(ctx context.Context) {
 	}
 }
 
-// LoadApexes reads the apexes and each program's rules again: a wildcard
+// LoadApexes reads the apexes again: a wildcard
 // added or a program paused is followed within Reload.
 func (s *Stream) LoadApexes(ctx context.Context) error {
 	rows, err := s.Store.Q.CTApexes(ctx)
@@ -299,19 +296,10 @@ func (s *Stream) LoadApexes(ctx context.Context) error {
 		return err
 	}
 	ix := Index{}
-	rules := map[uuid.UUID]*scope.Classifier{}
 	watched := make([]uuid.UUID, 0, len(rows))
 	for _, r := range rows {
 		ix.Add(Target{WildcardID: r.ID, ProgramID: r.ProgramID, Apex: r.Apex})
 		watched = append(watched, r.ID)
-		if _, ok := rules[r.ProgramID]; ok {
-			continue
-		}
-		c, _, err := inventory.Rules(ctx, s.Store.Q, r.ProgramID)
-		if err != nil {
-			return err
-		}
-		rules[r.ProgramID] = c
 	}
 	// Counts still in memory for an apex that leaves would land on no row:
 	// flushed first, they are dropped with it.
@@ -323,7 +311,7 @@ func (s *Stream) LoadApexes(ctx context.Context) error {
 		return err
 	}
 	s.mu.Lock()
-	s.index, s.rules, s.loaded = ix, rules, s.now()
+	s.index, s.loaded = ix, s.now()
 	s.mu.Unlock()
 	return nil
 }
@@ -381,6 +369,17 @@ func (s *Stream) done(program uuid.UUID, key string, written bool) {
 	s.perHour[program]--
 }
 
+// giveBack returns the place of a name the inventory already had: the ceiling
+// bounds what a program gains, and the renewals of a large known perimeter
+// must not keep a new name out.
+func (s *Stream) giveBack(program uuid.UUID) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.perHour[program] > 0 {
+		s.perHour[program]--
+	}
+}
+
 // claim writes one name for the program of one wildcard, in its own
 // transaction, and says whether it entered the CT lane.
 func (s *Stream) claim(ctx context.Context, t Target, name string, cert Certificate) (bool, error) {
@@ -389,69 +388,92 @@ func (s *Stream) claim(ctx context.Context, t Target, name string, cert Certific
 	if !s.admit(t, key) {
 		return false, nil
 	}
-	entered, revived, err := s.writeName(ctx, program, name, cert)
+	what, err := s.writeName(ctx, program, name, cert)
 	s.done(program, key, err == nil)
-	if err != nil || !entered {
+	if err == nil && what == known {
+		s.giveBack(program)
+	}
+	if err != nil || (what != created && what != revived) {
 		return false, err
 	}
 	s.mu.Lock()
-	if revived {
+	if what == revived {
 		s.counts.revived++
 	} else {
 		s.counts.created++
 	}
 	s.mu.Unlock()
-	s.Log.InfoContext(ctx, "ct: candidate", "name", name, "program", program, "revived", revived)
+	s.Log.InfoContext(ctx, "ct: candidate", "name", name, "program", program, "revived", what == revived)
 	return true, nil
 }
 
-func (s *Stream) writeName(ctx context.Context, program uuid.UUID, name string, cert Certificate) (entered, revived bool, err error) {
+// written is what a name from a certificate did to the inventory.
+type written int
+
+const (
+	known    written = iota // already there, or not a name to keep: nothing gained
+	excluded                // new, kept out of scope and never probed
+	created                 // new, in the CT lane
+	revived                 // archived until now, in the CT lane
+)
+
+func (s *Stream) writeName(ctx context.Context, program uuid.UUID, name string, cert Certificate) (written, error) {
 	kind, key := inventory.HostAsset(name)
 	if kind != inventory.KindFQDN {
-		return false, false, nil
+		return known, nil
 	}
-	s.mu.Lock()
-	classifier := s.rules[program]
-	s.mu.Unlock()
-	if classifier == nil {
-		return false, false, fmt.Errorf("no rules loaded for program %s", program)
-	}
-
 	tx, err := s.Store.Pool.Begin(ctx)
 	if err != nil {
-		return false, false, err
+		return known, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	q := s.Store.Q.WithTx(tx)
 	now := s.now()
+	// Read with the name, not with the apexes: an exclusion written since they
+	// were loaded must hold, and so must a pause.
+	p, err := q.GetProgram(ctx, program)
+	if err != nil {
+		return known, err
+	}
+	if p.State != "active" {
+		return known, nil
+	}
+	classifier, _, err := inventory.Rules(ctx, q, program)
+	if err != nil {
+		return known, err
+	}
 	w := &inventory.Writer{Q: q, ProgramID: program, Classifier: classifier, Now: now, ProgramActive: true}
 	wr, err := w.Upsert(ctx, inventory.Asset{
 		ProgramID: program, Kind: kind, Key: key, Host: key, Source: "certstream", Lifecycle: "candidate",
 		Path: []map[string]any{{"step": "certificate", "issuer": cert.Issuer, "log": cert.Log, "seen": cert.Seen}},
 	})
 	if err != nil {
-		return false, false, err
+		return known, err
 	}
 	if wr.Scope != "in_scope" {
-		return false, false, tx.Commit(ctx)
+		if wr.New {
+			return excluded, tx.Commit(ctx)
+		}
+		return known, tx.Commit(ctx)
 	}
+	what := created
 	if !wr.New {
 		cur, err := q.GetAssetCurrent(ctx, wr.ID)
 		if err != nil {
-			return false, false, err
+			return known, err
 		}
 		// Known and alive: the unique key absorbs it. Archived: a new
 		// certificate is the strongest sign it is coming back.
 		if cur.Lifecycle != "archived" {
-			return false, false, tx.Commit(ctx)
+			return known, tx.Commit(ctx)
 		}
 		if err := w.SetLifecycle(ctx, wr.ID, "candidate"); err != nil {
-			return false, false, err
+			return known, err
 		}
-		revived = true
+		what = revived
 	}
 	if _, err := q.EnterCTLane(ctx, sqlcgen.EnterCTLaneParams{AssetID: wr.ID, Now: now}); err != nil {
-		return false, false, err
+		return known, err
 	}
-	return true, revived, tx.Commit(ctx)
+	return what, tx.Commit(ctx)
 }

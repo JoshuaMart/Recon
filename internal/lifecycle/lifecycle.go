@@ -93,12 +93,13 @@ var Observers = map[string][]string{
 }
 
 // Verdict is the asset's state from its layers. okNow tells whether a layer
-// answered ok in this pass, which is what revives a candidate or an archived
-// asset. The worst layer with an opinion wins, and the fingerprint layer never
+// answered ok in this pass, which is the only thing that revives a candidate,
+// an inactive or an archived asset: a service that died with its host has
+// clean counters, and one inconclusive result says nothing of it. The worst layer with an opinion wins, and the fingerprint layer never
 // moves an asset toward a death.
 func Verdict(kind, current string, layers map[string]Layer, okNow bool, now time.Time) string {
 	switch current {
-	case Candidate, Archived:
+	case Candidate, Inactive, Archived:
 		if !okNow {
 			return current
 		}

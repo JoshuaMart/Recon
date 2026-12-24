@@ -54,13 +54,24 @@ func TestScheduleFlappingUsesTheCheapestStage(t *testing.T) {
 	if !p.NextResolve.Equal(t0.Add(15*time.Minute)) || !p.NextFull.Equal(t0.Add(72*time.Hour)) {
 		t.Errorf("dns failing: %+v", p)
 	}
-	p = c.Schedule(Input{State: Flapping, Failing: map[string]bool{"http": true}}, t0, half)
+	p = c.Schedule(Input{State: Flapping, Failing: map[string]bool{"tcp": true}}, t0, half)
 	if !p.NextFull.Equal(t0.Add(time.Hour)) {
-		t.Errorf("http failing: full must respect the 1 h floor, got %v", p.NextFull)
+		t.Errorf("tcp failing: full must respect the 1 h floor, got %v", p.NextFull)
 	}
 	p = c.Schedule(Input{State: Flapping, Tier: 99, Failing: map[string]bool{"dns": true}}, t0, half)
 	if !p.NextResolve.Equal(t0.Add(24 * time.Hour)) {
 		t.Errorf("past the curve it stays on its last rung: %v", p.NextResolve)
+	}
+}
+
+// A failing service brings its host back along the flapping curve, never sooner
+// than the floor: 1 h, 1 h, 6 h, 24 h.
+func TestRecheckFollowsTheFlappingCurve(t *testing.T) {
+	c := DefaultCadences
+	for failures, want := range map[int]time.Duration{0: time.Hour, 1: time.Hour, 2: time.Hour, 3: 6 * time.Hour, 4: 24 * time.Hour, 40: 24 * time.Hour} {
+		if got := c.Recheck(failures, t0, half).Sub(t0); got != want {
+			t.Errorf("after %d failures: %s, want %s", failures, got, want)
+		}
 	}
 }
 
@@ -81,7 +92,7 @@ func TestNoDateStaysInThePast(t *testing.T) {
 	past, ahead := t0.Add(-time.Hour), t0.Add(time.Hour)
 	for _, state := range []string{Active, Flapping, Inactive, Unobservable, Candidate} {
 		for _, stage := range []string{"resolve", "full"} {
-			for _, failing := range []map[string]bool{{}, {"dns": true}, {"tcp": true}, {"http": true}} {
+			for _, failing := range []map[string]bool{{}, {"dns": true}, {"tcp": true}} {
 				full := &past
 				if stage == "resolve" {
 					full = &ahead

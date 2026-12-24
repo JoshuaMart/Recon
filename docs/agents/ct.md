@@ -48,9 +48,9 @@ second one is a cache hit.
 | ceiling | `ct.max_per_hour` per program and clock hour. A refused name is counted once and **not** cached |
 
 - **The cache saves writes, it guarantees nothing.** The unique key on assets does.
-- **The ceiling is taken before the name is classified or looked up.** A known or excluded name keeps its
-  place, so the renewals of a large known perimeter can use up the hour before a new name arrives. The session
-  counter `matched` counts the same way.
+- **The ceiling is taken before the name is looked up, and given back for a known one** (`giveBack`): it
+  bounds what a program gains. An excluded name keeps its place, since it is stored. The session counter
+  `matched` counts them all.
 - The cache also holds the keys that count names per apex (`n|` and `w|` prefixes), separate from the claim
   keys (`p|`).
 
@@ -58,16 +58,13 @@ second one is a cache hit.
 
 `writeName`, in one transaction per name and program:
 
-1. `Upsert` with the classifier loaded by `LoadApexes`. It is not a sighting: a certificate does not move
+1. The program's state and rules are read in the transaction, not with the apexes: a pause or an exclusion holds
+   at once. Then `Upsert`. It is not a sighting: a certificate does not move
    `last_seen`.
 2. Not `in_scope`: kept, and left there.
 3. Known: only an `archived` name goes on, brought back to `candidate`. A known candidate, or an inactive
    name, is left as it is and does not enter the lane.
 4. `EnterCTLane`: `ct_lane` set, `resolve` due now without jitter, backoff at zero.
-
-The classifier in memory can be `ct.reload` old. A name arriving just after a new exclusion is stored
-`in_scope` and enters the lane. FastRecon still refuses to scan it, since runs read the rules again, but its
-status stays wrong until the program is next refreshed.
 
 `first_seen` is kept when a name is brought back. The candidate curve gives up by age, so a revived name is
 archived at the end of its curve, after 4 to 5 days rather than two weeks.
@@ -92,7 +89,8 @@ stateDiagram-v2
 - **Counting is that of verification.** Ingestion treats a `candidate` run as a verification: explicit targets,
   failures count, due dates move.
 - **Exit is `LeaveCTLane`, in the ingestion transaction**, over the run's *targets*. A host the full did not
-  reach leaves too, if it was already active. With verification off, nothing probes it again.
+  reach was not checked at the transaction's time, and stays: with verification off, nothing else would scan
+  it.
 - **A pause clears the due dates, not the lane.** Once the program is active again, the host is due for a
   `resolve` within 15 minutes, at the start of its curve.
 
@@ -118,9 +116,7 @@ earlier life of the name must not be announced.
 |---|---|
 | `internal/ct/match_test.go` | label walk, wildcard names, message format |
 | `internal/ct/guard_test.go` | failed write retried, cache expiry and bound, overflow counted per name |
-| `internal/runs/ct_integration_test.go` | entry, ceiling, coverage, the lane with verification off up to the notification, the switch per wildcard |
+| `internal/runs/ct_integration_test.go` | entry, ceiling, coverage, the lane with verification off up to the notification, an unreached host kept, known names, a rule and a pause between two reloads, the switch per wildcard |
 
 They call `Handle`, which matches and writes in one go. No test: `Loop`, `connect`, `read` and `write`, so
-reconnection, dropped matches and sessions are not covered. Neither is an unreached host leaving the lane. The
-integration test on revival does not cover it: its archived name was refused by the ceiling earlier, so the
-name is new when the test expects it revived.
+reconnection, dropped matches and sessions are not covered.
