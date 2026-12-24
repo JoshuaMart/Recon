@@ -2,6 +2,7 @@
 	import { page } from '$app/state';
 	import { api, ApiError, qs, shotURL } from '#lib/api.ts';
 	import { ago, dateTime, displayKey, due, label } from '#lib/format.ts';
+	import { quote } from '#lib/query.ts';
 	import type { Program, Triage } from '#lib/types.ts';
 	import { refreshUnseen } from '#lib/unseen.svelte.ts';
 	import Status from '#lib/components/Status.svelte';
@@ -235,7 +236,7 @@
 			<ul class="tags" aria-label="Tags">
 				{#each data.triage.tags as t (t)}
 					<li class="chip">
-						<a href={'/' + qs({ q: 'tag:' + t })}>{t}</a>
+						<a href={'/' + qs({ q: 'tag:' + quote(t) })}>{t}</a>
 						<button type="button" aria-label="Remove tag {t}" onclick={() => triage({ tags: data!.triage.tags.filter((x) => x !== t) })}>×</button>
 					</li>
 				{/each}
@@ -294,7 +295,7 @@
 								<li>
 									<details>
 										<summary>
-											<a href={'/' + qs({ q: 'tech:' + (t.name.includes(' ') ? `"${t.name}"` : t.name) })}>{t.name}</a>
+											<a href={'/' + qs({ q: 'tech:' + quote(t.name) })}>{t.name}</a>
 											{#if t.version}<span class="mono ver">{t.version}</span>{/if}
 											{#if t.category}<span class="muted cat">{t.category}</span>{/if}
 										</summary>

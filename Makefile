@@ -95,8 +95,8 @@ ui-dev: ## Serve the interface with reload, against the API on localhost:8080
 	cd web && pnpm install && pnpm dev
 
 .PHONY: ui-check
-ui-check: ## Type check the interface
-	cd web && pnpm install --frozen-lockfile && pnpm check
+ui-check: ## Type check and test the interface
+	cd web && pnpm install --frozen-lockfile && pnpm check && pnpm test
 
 .PHONY: check
 check: lint test sqlc-check ui-check ## What CI runs, minus integration and docs

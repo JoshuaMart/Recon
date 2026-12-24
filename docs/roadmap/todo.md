@@ -11,32 +11,8 @@ that describe the old behavior.
 
 ## Bugs
 
-Found by comparing the code with its design. ✓ marks what was reproduced; the rest comes from reading the
-code, so reproduce it with a test first.
-
-### Serious
-
-They lose data, stop a loop, or write something false in the inventory.
-
-| Bug | Case | Where |
-|---|---|---|
-
-### Worth fixing
-
-| Bug | Case | Where |
-|---|---|---|
-
-### Small
-
-| Bug | Where |
-|---|---|
-| The header reads "All services up" while the database is down | `summary` in `Header.svelte` |
-| Candidate runs are titled "Verification", and have no filter | `runs/+page.svelte`, `runs/[id]/+page.svelte` |
-| A run's page lacks its wildcard, and its sources show an index as their name | `GetRun` in `runs.sql`, `sources` in `runs/[id]/+page.svelte` |
-| A tag with a space links to a wrong search, and terms are quoted by hand | `assets/[id]/+page.svelte`, `programs/[id]/+page.svelte`: use `quote` |
-| "Did you mean" does nothing for a mistake in `has:` | `errSuggest` in `routes/+page.svelte` |
-| A facet or a chip breaks a query with a top level `OR`, or a regular expression with a space | `web/src/lib/query.ts` works on text, not on the parsed query |
-| The untracked list fails to display if one value has two types | `programs/[id]/+page.svelte`, keyed by value |
+None known. One that is found and not fixed at once goes here, most serious first, with a concrete case and the
+file it is in.
 
 ## Decisions to take
 
@@ -64,7 +40,7 @@ They lose data, stop a loop, or write something false in the inventory.
 | Notifications | the generic webhook, giving up after 6 attempts |
 | Search | facets and exports in the hosts view, paging through the feed, ignored assets left out of the unseen ones |
 | API | that every private route refuses a request without a credential, the screenshot route, the switch per wildcard, paging over HTTP |
-| Interface | everything: `web/` has no test. First `query.ts`, whose `quote` copies the Go one |
+| Interface | the screens: only `query.ts` has tests |
 | Storage | a migration over existing rows, partitions across a month |
 | Deployment | the pruning of old dumps, that both Compose files agree |
 

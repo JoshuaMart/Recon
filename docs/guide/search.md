@@ -184,8 +184,8 @@ term only a service has: `-tech:nginx status:200`.
 
 Beside the results, the most frequent values of the current result: technologies, status classes, ports,
 CDN, lifecycle, triage, at most 20 each. A click adds the term, a second one removes it. Programs are
-picked from a list. With a top level `OR`, write the parentheses first, or the added term applies to its
-last branch only.
+picked from a list. A query with a top level `OR` is put in parentheses first, so the added term narrows all of
+it.
 
 ## Pivots
 

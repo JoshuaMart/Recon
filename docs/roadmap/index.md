@@ -5,17 +5,17 @@ description: What is left to build, in order, with what each step delivers and w
 # Roadmap
 
 What exists is described in the [guide](../guide/index.md). This page holds only what does not.
+Open decisions, missing tests and cleanup are in the [TODO](todo.md).
 
 ```mermaid
 flowchart LR
-  F[1 Fix what is wrong] --> B[2 BBOT import] --> P[3 Finish what was designed] --> L[Later]
+  B[1 BBOT import] --> P[2 Finish what was designed] --> L[Later]
 ```
 
 | Step | Delivers | Done when |
 |---|---|---|
-| **1 Fix what is wrong** | the bugs of the [TODO](todo.md#bugs), most serious first, each with a test that fails without the fix | the "Serious" list is empty |
-| **2 BBOT import** | names from a BBOT scan enter the inventory | an `output.json` declares its names, classified against the program's scope, and observes nothing |
-| **3 Finish what was designed** | the small pieces the design named and the code never got | each one is built, or dropped from here |
+| **1 BBOT import** | names from a BBOT scan enter the inventory | an `output.json` declares its names, classified against the program's scope, and observes nothing |
+| **2 Finish what was designed** | the small pieces the design named and the code never got | each one is built, or dropped from here |
 
 ## BBOT import
 

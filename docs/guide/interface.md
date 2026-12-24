@@ -29,7 +29,7 @@ flowchart LR
 | **Programs** | What am I hunting on? | create a manual program, sync now, open one |
 | **Program** | What is in scope here? | add or close a local rule, pause or archive, set auto-scan, add hosts and URLs |
 | **Wildcards** | What have I not scanned in a while? | scan one, scan the N oldest, turn the certificate feed off for one |
-| **Runs** | What did the last scans bring? | read the last 100 runs, their errors, what each source returned |
+| **Runs** | What did the last scans bring? | read the last 100 runs by kind, their errors, what each source returned |
 | **Settings** | What is in effect, and is everything up? | rename, delete or alert on a saved search, read the last notifications, sign out |
 
 ## Search
@@ -78,7 +78,7 @@ not loaded yet.
 
 ## Status
 
-The navigation shows whether the sync and the Fingerprinter work, and how many renders are due. A click
+The navigation shows whether the database, the sync and the Fingerprinter work, and how many renders are due. A click
 opens what is happening now, refreshed every five seconds:
 
 - the runs in flight and the next ones, with the runner that has them

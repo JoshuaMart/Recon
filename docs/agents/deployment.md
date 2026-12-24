@@ -114,7 +114,7 @@ together. One script serves the nightly loop, the Makefile and the integration t
 | `test` | unit tests, with the race detector | yes |
 | `integration` | the same with `-tags integration`, on real PostgreSQL containers | `make test-integration` |
 | `image` | the image builds, both Compose files parse | no |
-| `web` | types, then a build | types only |
+| `web` | types, tests, then a build | all but the build |
 | `docs` | the site builds | `pnpm run docs:build` |
 | `secrets` | gitleaks on the whole history | the pre-commit hook, on what is staged |
 

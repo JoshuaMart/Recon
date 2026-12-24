@@ -4,7 +4,7 @@
 	import { onMount } from 'svelte';
 	import { api, ApiError, qs } from '#lib/api.ts';
 	import { ago, count, dateTime, displayKey, label } from '#lib/format.ts';
-	import { quote, terms, toggle, without } from '#lib/query.ts';
+	import { isTerm, quote, terms, toggle, without } from '#lib/query.ts';
 	import type { Change, Program } from '#lib/types.ts';
 	import { refreshUnseen, unseen } from '#lib/unseen.svelte.ts';
 	import More from '#lib/components/More.svelte';
@@ -112,7 +112,7 @@
 	});
 
 	const chips = $derived(terms(q));
-	const kindTerm = $derived(chips.find((t) => t.startsWith('change:')) ?? '');
+	const kindTerm = $derived(chips.find((t) => t.startsWith('change:') && isTerm(t)) ?? '');
 	const programOptions = $derived(
 		programs
 			.filter((p) => p.state !== 'archived')

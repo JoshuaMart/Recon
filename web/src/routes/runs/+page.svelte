@@ -1,12 +1,12 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { api } from '#lib/api.ts';
-	import { ago, dateTime, duration, label } from '#lib/format.ts';
+	import { ago, dateTime, duration, label, runKind } from '#lib/format.ts';
 	import type { Run } from '#lib/types.ts';
 
 	let runs = $state<Run[]>([]);
 	let loaded = $state(false);
-	let kind = $state<'all' | 'recon' | 'verification'>('all');
+	let kind = $state<'all' | 'recon' | 'verification' | 'candidate'>('all');
 
 	async function load() {
 		runs = (await api.get<{ runs: Run[] }>('/api/runs')).runs;
@@ -32,12 +32,13 @@
 	<div class="page-head">
 		<div>
 			<h1>Runs</h1>
-			<p>The last 100 FastRecon runs: recon on a wildcard, verification of known hosts.</p>
+			<p>The last 100 FastRecon runs: recon on a wildcard, verification of known hosts, names from certificates.</p>
 		</div>
 		<div role="group" aria-label="Kind" class="seg-group">
 			<button class="seg" type="button" aria-pressed={kind === 'all'} onclick={() => (kind = 'all')}>All</button>
 			<button class="seg" type="button" aria-pressed={kind === 'recon'} onclick={() => (kind = 'recon')}>Recon</button>
 			<button class="seg" type="button" aria-pressed={kind === 'verification'} onclick={() => (kind = 'verification')}>Verification</button>
+			<button class="seg" type="button" aria-pressed={kind === 'candidate'} onclick={() => (kind = 'candidate')}>CT candidates</button>
 		</div>
 	</div>
 
@@ -59,7 +60,7 @@
 				{#each rows as r (r.id)}
 					<tr>
 						<td>
-							<a class="name" href="/runs/{r.id}">{r.kind === 'recon' ? 'Recon' : 'Verification'} {#if r.apex}<span class="mono">*.{r.apex}</span>{:else}<span class="muted">{r.stage}</span>{/if}</a>
+							<a class="name" href="/runs/{r.id}">{runKind(r.kind)} {#if r.apex}<span class="mono">*.{r.apex}</span>{:else}<span class="muted">{r.stage}</span>{/if}</a>
 							{#if r.error}<div class="err small">{r.error}</div>{/if}
 						</td>
 						<td><span class="badge {tone[r.state] ?? ''}">{label(r.state)}</span>{#if r.ingest?.degraded}<span class="badge warn">degraded</span>{/if}</td>

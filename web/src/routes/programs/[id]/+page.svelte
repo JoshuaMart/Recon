@@ -2,6 +2,7 @@
 	import { page } from '$app/state';
 	import { api, ApiError, qs } from '#lib/api.ts';
 	import { ago, count, dateTime, label } from '#lib/format.ts';
+	import { quote } from '#lib/query.ts';
 	import type { Program, Rule, Wildcard } from '#lib/types.ts';
 
 	interface Untracked {
@@ -107,7 +108,7 @@
 
 	const rules = $derived((p?.rules ?? []).filter((r) => showClosed || r.in_force));
 	const closed = $derived((p?.rules ?? []).filter((r) => !r.in_force).length);
-	const searchHref = $derived(p ? '/' + qs({ q: `program:"${p.name}"` }) : '/');
+	const searchHref = $derived(p ? '/' + qs({ q: 'program:' + quote(p.name) }) : '/');
 	const autoValue = $derived(p?.auto_scan ?? 'inherit');
 </script>
 
@@ -236,7 +237,7 @@
 						<h2>Untracked scopes</h2>
 						<p class="muted small">What the platform lists that Recon does not turn into a rule.</p>
 						<ul class="untracked">
-							{#each p.untracked as u (u.value)}
+							{#each p.untracked as u (u.type + ' ' + u.value)}
 								<li><span class="mono">{u.value}</span> <span class="muted">{u.type} · {label(u.reason)}</span></li>
 							{/each}
 						</ul>

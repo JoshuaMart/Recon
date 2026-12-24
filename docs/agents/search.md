@@ -31,7 +31,8 @@ Use `Quote`, or build a `Term` and print it, to write a query from Go: facets, p
 notification do. `quote` in `web/src/lib/query.ts` is a copy of the same rule: change both.
 
 **The interface does not use the AST.** Its chips and facets split and join the text in
-`web/src/lib/query.ts`, which knows quotes and parentheses, but not regular expressions or a top level `OR`.
+`web/src/lib/query.ts`, which knows quotes, parentheses, expressions and `NOT`. A query with a top level `OR` is
+one chip there, and takes parentheses when a term is added.
 
 ## NULL and negation
 

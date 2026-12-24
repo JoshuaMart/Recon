@@ -46,7 +46,7 @@ What to know before trusting an answer. These are accepted as they are; what sho
 | Limitation | Consequence |
 |---|---|
 | A host refused once, then filtered, stays `flapping` | probed in full every day, never archived |
-| A candidate service never expires | an open port that speaks no HTTP stays `candidate` |
+| A candidate service never expires | an open port that speaks no HTTP stays `candidate` as long as its host answers |
 | Without a Fingerprinter, no service becomes `unobservable` | they stay `active` |
 | Politeness is per name, not per address | many domains on one server can be rendered at once |
 | Values that change by themselves are changes | rotating DNS addresses, a title with a date: one change each time |
