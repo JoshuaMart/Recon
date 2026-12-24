@@ -4,52 +4,15 @@
 	import { qs } from '#lib/links.ts';
 	import type { SavedSearch } from '#lib/types.ts';
 	import Popover from '#lib/components/Popover.svelte';
-
-	interface Field {
-		name: string;
-		doc: string;
-		example: string;
-	}
+	import QueryInput from '#lib/components/QueryInput.svelte';
 
 	let { q, view, nav }: { q: string; view: string; nav: (to: { q?: string; view?: string }) => void } = $props();
 
-	let draft = $state('');
 	let saved = $state<SavedSearch[]>([]);
-	let fields = $state<Field[]>([]);
 	let saveName = $state('');
 	let saveError = $state('');
-	let input: HTMLInputElement;
 
-	$effect(() => {
-		// A search that changed, even by its view only, replaces what was being typed.
-		void view;
-		draft = q;
-	});
-
-	onMount(() => {
-		loadSaved();
-		api.get<{ fields: Field[] }>('/api/search/fields').then((r) => (fields = r.fields));
-	});
-
-	/** Starts a term on a field, for its value to be typed. */
-	function start(field: string) {
-		draft = (draft ? draft + ' ' : '') + field + ':';
-		input.focus();
-	}
-
-	function onkeydown(e: KeyboardEvent) {
-		const t = e.target as HTMLElement;
-		if (e.key === '/' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName)) {
-			e.preventDefault();
-			input.focus();
-			input.select();
-		}
-	}
-
-	function submit(e: SubmitEvent) {
-		e.preventDefault();
-		nav({ q: draft.trim() });
-	}
+	onMount(loadSaved);
 
 	async function loadSaved() {
 		saved = (await api.get<{ saved_searches: SavedSearch[] }>('/api/saved-searches')).saved_searches;
@@ -77,47 +40,8 @@
 	const exportURL = (format: string) => '/api/search/export' + qs({ q, view, format });
 </script>
 
-<svelte:window {onkeydown} />
-
 <div class="query-row">
-	<div class="query">
-		<form onsubmit={submit} role="search">
-			<label for="q" class="sr-only">Query</label>
-			<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"
-				><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" stroke-linecap="round" /></svg
-			>
-			<input
-				id="q"
-				bind:this={input}
-				bind:value={draft}
-				spellcheck="false"
-				autocomplete="off"
-				autocapitalize="off"
-				enterkeyhint="search"
-				placeholder="tech:nginx@<1.25 status:2xx -cdn:*"
-			/>
-		</form>
-		{#if draft.trim() !== q}
-			<span class="hint small"><kbd>Enter</kbd> to search</span>
-		{:else if !draft}
-			<kbd class="slash" aria-hidden="true">/</kbd>
-		{/if}
-		<Popover label="Fields" width={960} class="btn btn-sm">
-			{#snippet trigger()}Fields{/snippet}
-			{#snippet children(close)}
-				<ul class="menu fields">
-					{#each fields as f (f.name)}
-						<li>
-							<button type="button" class="item field" title={f.example} onclick={() => { close(); start(f.name); }}>
-								<span class="mono">{f.name}</span>
-								<span class="muted small">{f.doc}</span>
-							</button>
-						</li>
-					{/each}
-				</ul>
-			{/snippet}
-		</Popover>
-	</div>
+	<QueryInput {q} context={view} label="Query" onsearch={(q) => nav({ q })} />
 	<div class="actions">
 		<Popover label="Saved searches" width={360} class="btn saved-trigger">
 			{#snippet trigger()}
@@ -167,58 +91,6 @@
 		gap: 8px;
 		align-items: center;
 	}
-	.query {
-		flex: 1 1 auto;
-		min-width: 0;
-		display: flex;
-		align-items: center;
-		gap: 10px;
-		height: 44px;
-		padding: 0 8px 0 12px;
-		border-radius: 10px;
-		background: var(--raised);
-		border: 1px solid oklch(0.34 0.008 260);
-		color: var(--faint);
-	}
-	.query:has(input:focus) {
-		border-color: var(--accent);
-	}
-	.query form {
-		flex: 1 1 auto;
-		min-width: 0;
-		height: 100%;
-		display: flex;
-		align-items: center;
-		gap: 10px;
-	}
-	.query svg {
-		flex: none;
-	}
-	.query input {
-		flex: 1 1 auto;
-		min-width: 0;
-		height: 100%;
-		border: 0;
-		outline: 0;
-		background: transparent;
-		color: var(--text-strong);
-		font-family: var(--mono);
-		font-size: 14px;
-	}
-	.query input::placeholder {
-		color: var(--faint);
-	}
-	.hint {
-		flex: none;
-	}
-	kbd {
-		font-family: var(--mono);
-		font-size: 11px;
-		color: var(--faint);
-		border: 1px solid oklch(0.34 0.008 260);
-		border-radius: 4px;
-		padding: 1px 5px;
-	}
 	.actions {
 		flex: none;
 		display: flex;
@@ -267,19 +139,6 @@
 		align-items: stretch;
 		gap: 1px;
 	}
-	/* All of them at once where there is room, read down each column. */
-	.fields {
-		columns: 3 270px;
-		column-gap: 8px;
-	}
-	.fields li {
-		break-inside: avoid;
-	}
-	.field {
-		display: grid;
-		grid-template-columns: 96px minmax(0, 1fr);
-		gap: 10px;
-	}
 	.save {
 		display: flex;
 		flex-direction: column;
@@ -315,16 +174,11 @@
 		.query-row {
 			flex-wrap: wrap;
 		}
-		.query {
+		.query-row > :global(.query) {
 			flex-basis: 100%;
 		}
-		.query input,
 		.save .input {
 			font-size: 16px;
-		}
-		.hint,
-		.slash {
-			display: none;
 		}
 		.actions {
 			max-width: 100%;

@@ -1,20 +1,38 @@
 <script lang="ts">
+	import { afterNavigate } from '$app/navigation';
 	import { onMount } from 'svelte';
 	import { api, message } from '#lib/api.ts';
-	import { ago, count, daysSince, label, plural } from '#lib/format.ts';
+	import { ago, count, dateTime, daysSince, label, plural } from '#lib/format.ts';
 	import { searchURL } from '#lib/links.ts';
+	import { param, setParams } from '#lib/params.ts';
 	import { queueRecon, scan } from '#lib/recon.ts';
+	import { sorted } from '#lib/sort.ts';
 	import type { Run, Wildcard } from '#lib/types.ts';
 	import Combobox from '#lib/components/Combobox.svelte';
+	import Popover from '#lib/components/Popover.svelte';
+	import SortHeader from '#lib/components/SortHeader.svelte';
 
 	let wildcards = $state<Wildcard[]>([]);
 	let runs = $state<Run[]>([]);
 	let loaded = $state(false);
 	let error = $state('');
 	let notice = $state('');
-	let filter = $state<'all' | 'never' | 'old'>('all');
-	let program = $state('');
-	let platform = $state('');
+	const filters = [
+		['all', 'All'],
+		['never', 'Never scanned'],
+		['old', 'Older than 30 days'],
+		['running', 'In flight']
+	];
+	const filter = $derived(param('show', filters.map(([k]) => k)));
+	const program = $derived(param('program'));
+	const platform = $derived(param('platform'));
+	const sort = $derived(param('sort') || 'last');
+	// Typed here first: read back from the address, a slow answer would undo a letter.
+	let text = $state('');
+	afterNavigate(({ type }) => {
+		if (type !== 'goto') text = param('q');
+	});
+
 	let oldest = $state(10);
 	let busy = $state(false);
 
@@ -56,19 +74,34 @@
 	);
 	const platforms = $derived([...new Set(wildcards.map((w) => w.platform ?? 'manual'))].sort());
 	const scoped = $derived(
-		wildcards.filter((w) => (!program || w.program_id === program) && (!platform || (w.platform ?? 'manual') === platform))
+		wildcards.filter(
+			(w) =>
+				(!program || w.program_id === program) &&
+				(!platform || (w.platform ?? 'manual') === platform) &&
+				w.apex.includes(text.trim().toLowerCase().replace(/^\*\./, ''))
+		)
 	);
-	const rows = $derived(
-		scoped.filter((w) => {
-			const d = daysSince(w.last_recon_at);
-			if (filter === 'never') return d === null;
-			if (filter === 'old') return d !== null && d > 30;
-			return true;
-		})
-	);
+	function shown(w: Wildcard, filter: string): boolean {
+		const d = daysSince(w.last_recon_at);
+		if (filter === 'never') return d === null;
+		if (filter === 'old') return d !== null && d > 30;
+		return filter !== 'running' || inFlight.has(w.id);
+	}
+	const columns = {
+		apex: (w: Wildcard) => w.apex,
+		program: (w: Wildcard) => w.program_name,
+		// Never scanned is older than any date.
+		last: (w: Wildcard) => (w.last_recon_at ? Date.parse(w.last_recon_at) : -Infinity),
+		assets: (w: Wildcard) => w.assets_found,
+		ct: (w: Wildcard) => w.ct?.names ?? 0
+	};
+	const kept = $derived(scoped.filter((w) => shown(w, filter)));
+	const rows = $derived(sorted(kept, sort, columns));
+	// Whatever the table is sorted on, the button takes the oldest.
+	const waiting = $derived(sorted(kept, 'last', columns).filter((w) => !inFlight.has(w.id)));
 	// What the button will queue: the oldest rows shown, not already in flight.
-	const toScan = $derived(Math.min(Math.max(0, Math.floor(Number(oldest) || 0)), rows.filter((w) => !inFlight.has(w.id)).length));
-	const never = $derived(scoped.filter((w) => !w.last_recon_at).length);
+	const toScan = $derived(Math.min(Math.max(0, Math.floor(Number(oldest) || 0)), waiting.length));
+	const onsort = (sort: string) => setParams({ sort: sort === 'last' ? '' : sort });
 
 	async function scanOne(w: Wildcard) {
 		notice = '';
@@ -78,15 +111,16 @@
 
 	// The oldest of what the table shows, whatever the filters: the button
 	// never queues a wildcard filtered out.
-	async function scanOldest(e: SubmitEvent) {
+	async function scanOldest(e: SubmitEvent, close: () => void) {
 		e.preventDefault();
 		busy = true;
 		notice = '';
 		try {
-			const picked = rows.filter((w) => !inFlight.has(w.id)).slice(0, toScan);
+			const picked = waiting.slice(0, toScan);
 			let n = 0;
 			for (const w of picked) if ((await queueRecon(w)).queued) n++;
 			notice = n ? `${n} ${plural(n, 'recon')} queued, oldest first.` : 'Nothing queued: every wildcard shown is already running or queued.';
+			close();
 			await load();
 		} catch (err) {
 			notice = String(err);
@@ -120,51 +154,60 @@
 
 <svelte:head><title>Wildcards · Recon</title></svelte:head>
 
-<div class="page">
+<div class="page wide fill">
 	<div class="page-head">
 		<div>
 			<h1>Wildcards</h1>
-			<p class="num">
-				{count(scoped.length)} wildcards across {count(new Set(scoped.map((w) => w.program_id)).size)} programs · {count(never)} never scanned · {count(inFlight.size)} {plural(inFlight.size, 'recon')} in flight
-			</p>
+			<p class="num">{count(scoped.length)} {plural(scoped.length, 'wildcard')} across {count(new Set(scoped.map((w) => w.program_id)).size)} programs</p>
 		</div>
-		<form class="oldest" onsubmit={scanOldest}>
-			<label for="n">How many</label>
-			<input id="n" class="input num" type="number" inputmode="numeric" min="1" max="500" required bind:value={oldest} />
-			<button class="btn btn-primary" type="submit" disabled={busy || toScan === 0}>
-				{busy ? 'Queuing…' : `Scan the ${toScan} oldest`}
-			</button>
-		</form>
+		<Popover label="Scan the oldest" width={320} class="btn btn-primary">
+			{#snippet trigger()}Scan the oldest{/snippet}
+			{#snippet children(close)}
+				<form class="oldest" onsubmit={(e) => scanOldest(e, close)}>
+					<label for="n">How many wildcards</label>
+					<input id="n" class="input num" type="number" inputmode="numeric" min="1" max="500" required bind:value={oldest} />
+					<p class="muted small">
+						Taken from the {count(waiting.length)} the table shows and that are not in flight, the oldest recon first. A recon sends traffic to its targets.
+					</p>
+					<button class="btn btn-primary" type="submit" disabled={busy || toScan === 0}>
+						{busy ? 'Queuing…' : `Queue ${toScan} ${plural(toScan, 'recon')}`}
+					</button>
+				</form>
+			{/snippet}
+		</Popover>
 	</div>
 
-	<div class="filters">
+	<div class="toolbar">
+		<label class="sr-only" for="find">Find a wildcard</label>
+		<input id="find" class="input find" type="search" placeholder="Find a wildcard" bind:value={text} oninput={() => setParams({ q: text })} />
 		<div role="group" aria-label="Filter" class="seg-group">
-			<button class="seg" type="button" aria-pressed={filter === 'all'} onclick={() => (filter = 'all')}>All</button>
-			<button class="seg" type="button" aria-pressed={filter === 'never'} onclick={() => (filter = 'never')}>Never scanned</button>
-			<button class="seg" type="button" aria-pressed={filter === 'old'} onclick={() => (filter = 'old')}>Older than 30 days</button>
+			{#each filters as [k, name] (k)}
+				<button class="seg" type="button" aria-pressed={filter === k} onclick={() => setParams({ show: k === 'all' ? '' : k })}>
+					{name} <span class="num">{count(scoped.filter((w) => shown(w, k)).length)}</span>
+				</button>
+			{/each}
 		</div>
-		<Combobox id="program" label="Program" placeholder="Every program" options={programOptions} bind:value={program} />
+		<Combobox id="program" label="Program" placeholder="Every program" options={programOptions} bind:value={() => program, (v) => v !== program && setParams({ program: v })} />
 		<label class="sr-only" for="platform">Platform</label>
-		<select id="platform" class="select" bind:value={platform}>
+		<select id="platform" class="select" value={platform} onchange={(e) => setParams({ platform: e.currentTarget.value })}>
 			<option value="">Every platform</option>
 			{#each platforms as p (p)}<option value={p}>{p}</option>{/each}
 		</select>
-		<p class="muted hint">Oldest first · auto-scan follows the program, then the global default</p>
 	</div>
 
 	{#if notice}<p class="notice" role="status">{notice}</p>{/if}
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 
 	<div class="table-wrap">
-		<table>
+		<table class="stack">
 			<thead>
 				<tr>
-					<th scope="col">Wildcard</th>
-					<th scope="col">Program</th>
-					<th scope="col">Last recon</th>
-					<th scope="col" class="end">Assets</th>
+					<SortHeader name="apex" label="Wildcard" {sort} {onsort} />
+					<SortHeader name="program" label="Program" {sort} {onsort} />
+					<SortHeader name="last" label="Last recon" {sort} {onsort} />
+					<SortHeader name="assets" label="Assets" {sort} {onsort} end down />
 					<th scope="col">Auto-scan</th>
-					<th scope="col"><abbr title="Certificate Transparency: what the feed brought under the apex">CT</abbr></th>
+					<SortHeader name="ct" label="Certificate feed" {sort} {onsort} down />
 					<th scope="col"><span class="sr-only">Action</span></th>
 				</tr>
 			</thead>
@@ -174,35 +217,37 @@
 					<tr>
 						<td class="mono strong">*.{w.apex}</td>
 						<td><a class="plain" href="/programs/{w.program_id}">{w.program_name}</a></td>
-						<td class="num {tone(w)}" title={w.last_recon_at ?? ''}>{ago(w.last_recon_at)}</td>
-						<td class="num end">
-							{#if w.assets_found}<a class="plain" href={searchURL('apex:' + w.apex, 'hosts')}>{count(w.assets_found)}</a>{:else}—{/if}
+						<td class="num {tone(w)}" data-label="Last recon" title={w.last_recon_at ? dateTime(w.last_recon_at) : ''}>{ago(w.last_recon_at)}</td>
+						<td class="num end" data-label="Assets">
+							{#if w.assets_found}<a class="plain" href={searchURL('apex:' + w.apex, 'hosts')}>{count(w.assets_found)}</a>{:else}<span class="zero">0</span>{/if}
 						</td>
-						<td class="muted">{label(w.auto_scan)}</td>
-						<td class="ct">
-							<input
-								type="checkbox"
-								checked={w.ct_watch}
-								aria-label="Watch {w.apex} in the CT feed"
-								title={w.ct_watch ? 'Watched by the CT feed' : 'Off the CT feed: recon and verification go on'}
-								onchange={(e) => watch(w, e.currentTarget)}
-							/>
-							{#if !w.ct_watch}
-								<span class="muted">off</span>
-							{:else if !w.ct}
-								<span class="muted">not watched</span>
-							{:else if w.ct.names}
-								<span class="num" title="Since {ago(w.ct.watched_since)}{w.ct.dropped ? `, ${count(w.ct.dropped)} held back by the hourly ceiling` : ''}">
-									{count(w.ct.names)} {plural(w.ct.names, 'name')}, last {ago(w.ct.last_name_at)}
-								</span>
-								{#if w.ct.dropped}<span class="badge warn">{count(w.ct.dropped)} held back</span>{/if}
-							{:else if w.ct.wildcards}
-								<span class="muted" title="Only wildcard certificates since {ago(w.ct.watched_since)}: CT names no host here, recon does">wildcards only</span>
-							{:else}
-								<span class="muted" title="Watched since {ago(w.ct.watched_since)}">nothing yet</span>
-							{/if}
+						<td class="muted" data-label="Auto-scan" title="Follows the program, then the global default">{label(w.auto_scan)}</td>
+						<td class="ct" data-label="Certificate feed">
+							<label>
+								<input
+									type="checkbox"
+									checked={w.ct_watch}
+									aria-label="Watch {w.apex} in the certificate feed"
+									title={w.ct_watch ? 'Watched by the certificate feed' : 'Off the certificate feed: recon and verification go on'}
+									onchange={(e) => watch(w, e.currentTarget)}
+								/>
+								{#if !w.ct_watch}
+									<span class="muted">off</span>
+								{:else if !w.ct}
+									<span class="muted">not watched yet</span>
+								{:else if w.ct.names}
+									<span class="num" title="Since {ago(w.ct.watched_since)}">
+										{count(w.ct.names)} {plural(w.ct.names, 'name')}, last {ago(w.ct.last_name_at)}
+									</span>
+								{:else if w.ct.wildcards}
+									<span class="muted" title="Only wildcard certificates since {ago(w.ct.watched_since)}: they name no host here, recon does">wildcards only</span>
+								{:else}
+									<span class="muted" title="Watched since {ago(w.ct.watched_since)}">nothing yet</span>
+								{/if}
+							</label>
+							{#if w.ct_watch && w.ct?.dropped}<span class="badge warn" title="Over the hourly ceiling">{count(w.ct.dropped)} held back</span>{/if}
 						</td>
-						<td class="end">
+						<td class="end act">
 							{#if run}
 								<a class="running" href="/runs/{run.id}"><span class="dot" aria-hidden="true"></span>{run.state === 'running' ? 'Running' : 'Queued'}</a>
 							{:else}
@@ -219,58 +264,40 @@
 </div>
 
 <style>
+	.find {
+		width: 220px;
+	}
 	.oldest {
 		display: flex;
+		flex-direction: column;
 		gap: 8px;
-		align-items: center;
+		padding: 10px;
 	}
 	.oldest label {
 		font-size: 13px;
 		color: var(--muted);
 	}
-	.oldest input {
-		width: 64px;
-		text-align: end;
-		appearance: textfield;
-	}
-	.oldest input::-webkit-inner-spin-button,
-	.oldest input::-webkit-outer-spin-button {
-		appearance: none;
-		margin: 0;
-	}
-	.filters {
-		display: flex;
-		gap: 12px;
-		align-items: center;
-		flex-wrap: wrap;
-	}
-	.hint {
-		margin: 0 0 0 auto;
-		font-size: 12px;
-	}
-	table {
-		min-width: 960px;
+	.oldest .btn {
+		justify-content: center;
+		margin-top: 4px;
 	}
 	.ct {
 		font-size: 12px;
-		white-space: nowrap;
+	}
+	.ct label {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		cursor: pointer;
 	}
 	.ct input {
-		margin: 0 6px 0 0;
-		vertical-align: middle;
+		margin: 0;
 	}
 	.ct .badge {
 		margin-left: 6px;
 	}
-	abbr {
-		text-decoration: none;
-	}
 	.strong {
 		color: var(--text-strong);
-	}
-	.plain {
-		color: var(--text-body);
-		text-decoration: none;
 	}
 	.never {
 		color: var(--warn);
@@ -285,14 +312,19 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 6px;
+		min-height: 28px;
 		font-size: 12px;
 		font-weight: 500;
 		color: var(--info-text);
 		text-decoration: none;
 	}
-	@media (hover: hover) {
-		.plain:hover {
-			color: var(--accent-text);
+	@media (max-width: 720px) {
+		.find,
+		.toolbar :global(.combo) {
+			width: 100%;
+		}
+		.ct label {
+			min-height: 36px;
 		}
 	}
 </style>

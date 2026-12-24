@@ -1,37 +1,27 @@
 <script lang="ts">
-	import { filters } from '#lib/filters.ts';
+	import type { Filter, Option } from '#lib/filters.ts';
 	import { choose, clear, others, picked, without } from '#lib/query.ts';
-	import type { FacetValue, Program } from '#lib/types.ts';
 	import FilterMenu from './FilterMenu.svelte';
 
-	let { q, facets, programs, nav }: {
+	// What a query holds, each piece once: in the filter of its field, or as a
+	// term beside them.
+	let { q, menus, nav }: {
 		q: string;
-		facets: Record<string, FacetValue[]>;
-		programs: Program[];
+		menus: { filter: Filter; options: Option[] }[];
 		nav: (to: { q: string }) => void;
 	} = $props();
 
-	const rest = $derived(others(q, filters.map((f) => f.field)));
-
-	/** The values of a filter. Programs are all there, not only the 20 the facet
-	 * counts: the count is shown when the results have one. */
-	function options(facet: string) {
-		const counted = facets[facet] ?? [];
-		if (facet !== 'programs') return counted;
-		const known = new Set(counted.map((f) => f.value));
-		const uncounted = programs.filter((p) => p.state !== 'archived' && !known.has(p.name)).map((p) => p.name);
-		return [...counted, ...uncounted.sort((a, b) => a.localeCompare(b)).map((value) => ({ value }))];
-	}
+	const rest = $derived(others(q, menus.map((m) => m.filter.field)));
 </script>
 
 <div class="filters" role="group" aria-label="Filters">
-	{#each filters as f (f.facet)}
+	{#each menus as { filter, options } (filter.field)}
 		<FilterMenu
-			filter={f}
-			options={options(f.facet)}
-			picked={picked(q, f.field)}
-			onchoose={(value, to) => nav({ q: choose(q, f.field, value, to) })}
-			onclear={() => nav({ q: clear(q, f.field) })}
+			{filter}
+			{options}
+			picked={picked(q, filter.field)}
+			onchoose={(value, to) => nav({ q: choose(q, filter.field, value, to) })}
+			onclear={() => nav({ q: clear(q, filter.field) })}
 		/>
 	{/each}
 	{#each rest as t (t.index + t.text)}

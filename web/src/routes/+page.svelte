@@ -5,11 +5,11 @@
 	import { api, type ApiError, refusal } from '#lib/api.ts';
 	import { count } from '#lib/format.ts';
 	import { qs, searchURL } from '#lib/links.ts';
-	import { filters } from '#lib/filters.ts';
+	import { filters, programOptions } from '#lib/filters.ts';
 	import { clear, correct, terms } from '#lib/query.ts';
 	import type { FacetValue, Page, Program, Row } from '#lib/types.ts';
 	import More from '#lib/components/More.svelte';
-	import Filters from './Filters.svelte';
+	import QueryFilters from '#lib/components/QueryFilters.svelte';
 	import QueryBar from './QueryBar.svelte';
 	import Results from './Results.svelte';
 	import ViewControls from './ViewControls.svelte';
@@ -88,16 +88,22 @@
 		programs = (await api.get<{ programs: Program[] }>('/api/programs')).programs;
 	});
 
+	const menus = $derived(
+		filters.map((filter) => {
+			const counted = facets[filter.facet] ?? [];
+			return { filter, options: filter.facet === 'programs' ? programOptions(programs, counted) : counted };
+		})
+	);
 	const found = $derived(error ? '' : count(rows.length) + (next ? '+' : ''));
 	const suggested = $derived(error?.body.suggest && error.body.field ? correct(q, error.body.field, error.body.suggest) : '');
 </script>
 
 <svelte:head><title>{q ? q + ' · ' : ''}Search · Recon</title></svelte:head>
 
-<div class="page search">
+<div class="page wide fill search">
 	<section aria-label="Query" class="query-area">
 		<QueryBar {q} {view} {nav} />
-		<Filters {q} {facets} {programs} {nav} />
+		<QueryFilters {q} {menus} {nav} />
 		<ViewControls {view} {layout} {loading} {found} {nav} />
 	</section>
 
@@ -127,7 +133,6 @@
 
 <style>
 	.search {
-		max-width: 1920px;
 		padding-top: 20px;
 		gap: 12px;
 	}
@@ -137,6 +142,7 @@
 		gap: 12px;
 	}
 	.results {
+		position: relative;
 		min-width: 0;
 		/* The results lay themselves out by the width they have. */
 		container-type: inline-size;
@@ -147,16 +153,7 @@
 	.empty p {
 		margin: 0 0 14px;
 	}
-	/* A wide screen keeps the query in view: only the results scroll. */
 	@media (min-width: 721px) {
-		.search {
-			height: 100%;
-			padding-bottom: 0;
-		}
-		.query-area,
-		.search > .error {
-			flex: none;
-		}
 		.results {
 			flex: 1 1 auto;
 			min-height: 0;

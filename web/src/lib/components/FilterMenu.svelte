@@ -1,13 +1,8 @@
 <script lang="ts">
-	import Popover from '#lib/components/Popover.svelte';
-	import type { Filter } from '#lib/filters.ts';
+	import Popover from './Popover.svelte';
+	import type { Filter, Option } from '#lib/filters.ts';
 	import { count } from '#lib/format.ts';
 	import { type Picked, same } from '#lib/query.ts';
-
-	interface Option {
-		value: string;
-		count?: number;
-	}
 
 	let { filter, options, picked, onchoose, onclear }: {
 		filter: Filter;
@@ -26,11 +21,12 @@
 		...[...picked.include, ...picked.exclude].filter((v) => !options.some((o) => same(o.value, v))).map((value): Option => ({ value })),
 		...options
 	]);
+	const read = (o: Option) => (o.value === '*' ? 'any' : (o.label ?? o.value));
 	const typed = $derived(text.trim());
-	const listed = $derived(all.filter((o) => o.value.toLowerCase().includes(typed.toLowerCase())));
+	const listed = $derived(all.filter((o) => read(o).toLowerCase().includes(typed.toLowerCase())));
 	const unlisted = $derived(filter.free && typed !== '' && !all.some((o) => same(o.value, typed)));
 
-	const short = (list: string[]) => list.slice(0, 2).join(', ') + (list.length > 2 ? ` +${list.length - 2}` : '');
+	const short = (list: string[]) => list.slice(0, 2).map((v) => read(all.find((o) => same(o.value, v)) ?? { value: v })).join(', ') + (list.length > 2 ? ` +${list.length - 2}` : '');
 	const summary = $derived(
 		[picked.include.length && short(picked.include), picked.exclude.length && 'not ' + short(picked.exclude)].filter(Boolean).join(', ')
 	);
@@ -69,10 +65,10 @@
 							<span class="box" aria-hidden="true">
 								{#if kept}<svg width="12" height="12" viewBox="0 0 16 16" fill="none"><path d="M3 8.5l3.2 3L13 5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" /></svg>{/if}
 							</span>
-							<span class="name">{o.value === '*' ? 'any' : o.value}</span>
+							<span class="name">{read(o)}</span>
 							{#if o.count !== undefined}<span class="num n">{count(o.count)}</span>{/if}
 						</button>
-						<button class="not" type="button" aria-pressed={out} aria-label="Exclude {o.value}" onclick={() => onchoose(o.value, out ? 'none' : 'exclude')}>
+						<button class="not" type="button" aria-pressed={out} aria-label="Exclude {read(o)}" onclick={() => onchoose(o.value, out ? 'none' : 'exclude')}>
 							{out ? 'Excluded' : 'Exclude'}
 						</button>
 					</li>
