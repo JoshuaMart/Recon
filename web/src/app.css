@@ -18,6 +18,7 @@
 	--accent: oklch(0.72 0.15 162);
 	--accent-hover: oklch(0.77 0.14 162);
 	--accent-text: oklch(0.8 0.12 162);
+	--accent-soft: oklch(0.72 0.15 162 / 0.12);
 	--info: oklch(0.72 0.13 250);
 	--info-text: oklch(0.8 0.1 250);
 	--info-bg: oklch(0.3 0.06 250);
@@ -32,6 +33,7 @@
 	--mono: 'JetBrains Mono Variable', ui-monospace, monospace;
 	--sans: 'Inter Variable', system-ui, sans-serif;
 	color-scheme: dark;
+	accent-color: var(--accent);
 }
 
 * {
@@ -106,6 +108,45 @@ h1 {
 	gap: 20px;
 }
 
+/* A list takes the width of the screen. */
+.page.wide {
+	max-width: 1920px;
+}
+
+/* A wide screen keeps the title, the filters and the names of the columns in
+   view: only the rows scroll. */
+@media (min-width: 721px) {
+	.page.fill {
+		height: 100%;
+		padding-bottom: 0;
+	}
+	.page.fill > * {
+		flex: none;
+	}
+	.page.fill > .table-wrap {
+		flex: 0 1 auto;
+		min-height: 160px;
+		margin-bottom: 24px;
+		overflow: auto;
+		overscroll-behavior: contain;
+		scrollbar-width: thin;
+	}
+	.page.fill th {
+		position: sticky;
+		top: 0;
+		z-index: 1;
+		background: var(--surface);
+	}
+}
+
+/* What narrows a list, over it. */
+.toolbar {
+	display: flex;
+	gap: 10px;
+	align-items: center;
+	flex-wrap: wrap;
+}
+
 .page-head {
 	display: flex;
 	justify-content: space-between;
@@ -164,7 +205,9 @@ h1 {
 	color: var(--faint);
 }
 
+/* Positioned, to hold what is hidden for the eye only: it would lengthen the page. */
 .table-wrap {
+	position: relative;
 	overflow-x: auto;
 	border-radius: 12px;
 	background: var(--surface);
@@ -199,9 +242,82 @@ tbody tr:last-child td {
 	border-bottom: 0;
 }
 
+td .name {
+	color: var(--text-strong);
+	text-decoration: none;
+	font-weight: 500;
+}
+
+td .plain {
+	color: var(--text-body);
+	text-decoration: none;
+}
+
+/* Nothing there: only what is there should stand out. */
+td .zero {
+	color: var(--faint);
+}
+
 td.end,
 th.end {
 	text-align: end;
+}
+
+/* A small screen has no room for columns: a row becomes a block, its first
+   cell on a line of its own, the others after it with their name. */
+@media (max-width: 720px) {
+	table.stack,
+	.stack tbody {
+		display: block;
+	}
+	.stack thead {
+		display: none;
+	}
+	.stack tr {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 6px 16px;
+		padding: 14px 16px;
+		border-bottom: 1px solid var(--line-soft);
+	}
+	.stack tr:last-child {
+		border-bottom: 0;
+	}
+	.stack td {
+		display: inline-flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 5px;
+		padding: 0;
+		border: 0;
+	}
+	.stack td:first-child {
+		flex: 1 0 100%;
+	}
+	.stack td[data-label]::before {
+		content: attr(data-label);
+		color: var(--faint);
+	}
+	.stack tr:has(.act) {
+		position: relative;
+	}
+	.stack tr:has(.act) td:first-child {
+		padding-right: 80px;
+	}
+	.stack td.act {
+		position: absolute;
+		top: 10px;
+		right: 16px;
+	}
+	/* A column needs its dash, a block does not. */
+	.stack td.blank {
+		display: none;
+	}
+	.stack td.empty {
+		justify-content: center;
+		padding: 24px 0;
+	}
 }
 
 /* Small things */
@@ -324,6 +440,10 @@ img.shot {
 }
 
 @media (hover: hover) {
+	td .name:hover,
+	td .plain:hover {
+		color: var(--accent-text);
+	}
 	a:hover {
 		color: oklch(0.88 0.1 162);
 	}

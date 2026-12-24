@@ -4,6 +4,7 @@
 	import { dueRenders } from '#lib/format.ts';
 	import type { Health } from '#lib/types.ts';
 	import Activity from './Activity.svelte';
+	import ResponsiveNav from './ResponsiveNav.svelte';
 	import Logo from './Logo.svelte';
 	import { refreshUnseen, unseen } from '#lib/unseen.svelte.ts';
 
@@ -15,6 +16,8 @@
 		{ href: '/runs', label: 'Runs' },
 		{ href: '/settings', label: 'Settings' }
 	];
+
+	const fresh = $derived(unseen.count > 0 ? unseen.count + (unseen.capped ? '+' : '') : '');
 
 	let health = $state<Health | null>(null);
 	let open = $state(false);
@@ -61,16 +64,16 @@
 <header>
 	<div class="bar">
 		<a class="brand" href="/"><Logo /> Recon</a>
-		<nav aria-label="Main">
+		<ResponsiveNav id="main-links" label="Main" badge={fresh} badgeLabel="{fresh} unseen changes">
 			{#each links as l (l.href)}
 				<a class="nav" href={l.href} aria-current={current(l) ? 'page' : undefined}>
 					{l.label}
-					{#if l.href === '/changes' && unseen.count > 0}
-						<span class="count num" aria-label="{unseen.count}{unseen.capped ? ' or more' : ''} unseen">{unseen.count}{unseen.capped ? '+' : ''}</span>
+					{#if l.href === '/changes' && fresh}
+						<span class="count num" aria-label="{unseen.count}{unseen.capped ? ' or more' : ''} unseen">{fresh}</span>
 					{/if}
 				</a>
 			{/each}
-		</nav>
+		</ResponsiveNav>
 		{#if health}
 			<div class="status" bind:this={anchor}>
 				<button
@@ -81,7 +84,7 @@
 					onclick={() => (open = !open)}
 				>
 					<span class="dot" aria-hidden="true"></span>
-					{summary}{#if queued !== null}<span class="num"> · render queue {queued}</span>{/if}
+					<span>{summary}{#if queued !== null}<span class="num queue">render queue {queued}</span>{/if}</span>
 				</button>
 				{#if open}<Activity onclose={() => (open = false)} />{/if}
 			</div>
@@ -91,12 +94,14 @@
 
 <style>
 	header {
+		position: relative;
+		z-index: 40;
 		flex: none;
 		border-bottom: 1px solid var(--line);
 		background: var(--bg);
 	}
 	.bar {
-		max-width: 1440px;
+		max-width: 1920px;
 		margin: 0 auto;
 		padding: 0 24px;
 		min-height: 56px;
@@ -111,14 +116,9 @@
 		gap: 10px;
 		text-decoration: none;
 		color: var(--text-strong);
-		font-weight: 600;
-		font-size: 15px;
-	}
-	nav {
-		display: flex;
-		gap: 2px;
-		flex-wrap: wrap;
-		flex: 1 1 auto;
+		font-weight: 650;
+		font-size: 17px;
+		letter-spacing: -.035em;
 	}
 	.nav {
 		font-size: 13px;
@@ -141,16 +141,18 @@
 		color: var(--info-text);
 	}
 	.nav[aria-current='page'] {
-		color: var(--text-strong);
-		background: oklch(0.22 0.007 260);
+		color: var(--accent-text);
+		background: var(--accent-soft);
 	}
 	.status {
 		position: relative;
+		margin-left: auto;
 	}
 	.health {
 		display: inline-flex;
 		background: none;
 		border: 0;
+		min-height: 44px;
 		padding: 4px 0;
 		cursor: pointer;
 		font: inherit;
@@ -168,11 +170,29 @@
 	.health.degraded .dot {
 		color: var(--bad);
 	}
-	@media (max-width: 720px) {
+	.queue::before { content: ' · '; }
+	@media (max-width: 980px) {
 		.bar {
-			padding: 8px 16px;
-			gap: 8px 16px;
+			padding: 0 16px;
+			gap: 4px;
+			flex-wrap: nowrap;
 		}
+		.health {
+			text-align: right;
+			text-wrap: balance;
+		}
+		.nav {
+			padding: 0 14px;
+			font-size: 14px;
+		}
+	}
+	@media (max-width: 480px) {
+		.queue {
+			display: block;
+			font-size: 11px;
+			color: var(--faint);
+		}
+		.queue::before { content: none; }
 	}
 	@media (hover: hover) {
 		.nav:hover,

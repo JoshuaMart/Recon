@@ -68,13 +68,15 @@ The adapter and the rest of the SvelteKit configuration are in `vite.config.ts`:
 | `src/lib/api.ts` | the only way to call the API, and what to say of a refusal (`message`) |
 | `src/lib/links.ts` | the address of a search, query strings, screenshot URLs |
 | `src/lib/types.ts` | the answers, written by hand: nothing checks them against Go |
-| `src/lib/query.ts` | splitting and editing a query as text |
-| `src/lib/change.ts` | a change and a lineage step as text, the kinds of change |
+| `src/lib/query.ts` | splitting and editing a query as text, and what a filter holds in it |
+| `src/lib/filters.ts` | the filters of the search screen (facet, title, field) and of the feed |
+| `src/lib/params.ts`, `src/lib/sort.ts` | the filters of a list in the address; its rows sorted by a column |
+| `src/lib/change.ts` | what moved in a change (`parts`), the feed by day and asset (`byDay`), a lineage step as text, the kinds of change |
 | `src/lib/config.ts` | the groups of the Settings screen, Go durations as words |
 | `src/lib/recon.ts` | queuing a recon and saying what came of it |
 | `src/lib/unseen.svelte.ts` | the one state shared between screens, the unseen count |
 | `src/lib/components/` | what more than one screen uses, and the activity panel |
-| `src/app.css` | the colors, and the shared classes: `panel`, `badge`, `chip`, `mono`, `num`, `small` |
+| `src/app.css` | the colors, and the shared classes: `panel`, `badge`, `chip`, `mono`, `num`, `small`, and those of a list: `wide`, `fill`, `toolbar`, `stack` |
 | `src/controls.css` | the shared controls: `btn`, `seg`, `input`, `select`, the focus ring |
 
 ## Conventions
@@ -84,8 +86,16 @@ The adapter and the rest of the SvelteKit configuration are in `vite.config.ts`:
 - Call the API through `api`. On a `401` it goes to the sign-in page and **returns a promise that never
   settles**, so no screen shows an error on its way out. Do not wait on it to release something global.
 - `/api/health` is the exception, read with `fetch`: it is public, and its `503` still has a body.
-- What the user would want to bookmark is in the address: Search and Changes read their query from the URL
-  and change it with `nav`. The filters of Programs, Wildcards and Runs are plain state, lost when leaving.
+- Search and Changes read their query from the URL and change it with `nav`. Settings reads `section`
+  from the URL and falls back to Overview for a missing or unknown value. Its links keep the page mounted
+  so changing sections preserves an unfinished rename, the groups opened and the notification refresh timer. A failed
+  refresh keeps the last list visible.
+- Programs, Wildcards and Runs keep their filters in the address with `param` and `setParams`, which replaces the
+  entry: a filter is not a page to go back to. **A text field is typed into a local value first** and read back only
+  when arriving on the page: read from the address, a slow navigation would undo a letter.
+- A list page is `page wide fill` with its rows in a `table-wrap`: the title and the column names stay, the rows
+  scroll. `table.stack` turns a row into a block on a small screen. A cell then takes its name from `data-label`,
+  `act` puts it in the corner and `blank` hides it.
 - A read that a newer one may overtake takes a `ticket` and drops its answer when it is no longer the last
   (Search, Changes, and the pages with an ID in their address, which stay mounted from one ID to another).
 - After a write, load again rather than patching the local copy. The triage panel is the exception, its answer
@@ -95,7 +105,15 @@ The adapter and the rest of the SvelteKit configuration are in `vite.config.ts`:
 - `More` loads the next page as the bottom nears. **After a failure it waits for a click**: asking again at once
   would loop on an API that is down. So `onmore` must reject, not swallow the error.
 - Data from a target is text. There is no `{@html}`, and there must be none.
-- One dark theme. A color is always paired with a word. Labels exist for screen readers (`sr-only`).
+- `ResponsiveNav.svelte` keeps one list of links at all widths. On narrow screens the button reveals
+  the list. Escape returns focus to the button. A route change or moving outside closes the list. What the closed
+  menu hides and must still say goes in `badge`.
+- `Popover.svelte` is the browser's own popover, a sheet at the bottom on a narrow screen. It empties its content
+  only once closed: emptied while closing, it would have no focus to give back.
+- **The query text is the only state of the filters.** `picked` reads what a filter holds, `choose` rewrites it, and
+  `others` gives the terms no filter shows. Each piece of a query is shown once, by a filter or as a term.
+- One dark theme. Pair colors with words. Both menus mark the current link with `aria-current`.
+  The login artwork is decorative, local and independent of the API.
 
 ## Lists kept in step by hand
 
@@ -104,9 +122,9 @@ guard.
 
 | In `web/` | Must follow |
 |---|---|
-| `quote` in `query.ts` | `Quote` in `internal/search/ast.go`: a term is matched as text to know whether a facet is active |
+| `quote` in `query.ts` | `Quote` in `internal/search/ast.go`: a term built here must be one the server reads the same |
 | `changeKinds` in `change.ts` | `ChangeKinds` in `internal/search/feed.go` |
-| `facetOrder` in `routes/Facets.svelte` | `facets` in `internal/search/facets.go`. A facet missing here is not shown |
+| `filters` in `filters.ts` | `facets` in `internal/search/facets.go`, name and field. A facet missing here is not shown |
 | `states` in `assets/[id]/TriagePanel.svelte` | `triageStates` in `internal/api/triage.go` |
 | `groups` in `config.ts` | the configuration. A setting missing here still shows, under Other |
 
@@ -116,8 +134,13 @@ Build a term with `quote`, never by hand: a tag or a name with a space becomes t
 
 - **The runs a screen knows are the last 100.** Wildcards takes its "running" and "queued" marks from them:
   past 100, a row loses its mark. The API still refuses a second recon.
-- **"Scan the N oldest" does not call `POST /api/wildcards/recon`.** It queues the rows shown one by one, so
-  that what the filters hide is never scanned.
+- **"Scan the oldest" does not call `POST /api/wildcards/recon`.** It queues the rows shown one by one, so
+  that what the filters hide is never scanned, and orders them by last recon itself, whatever the table is sorted by.
+- **A change holds the whole observation, before and after.** `parts` compares them key by key. It skips
+  `technologies`, which have changes of their own, and compares the last hop of a `chain`, the page seen. It puts the telling keys first itself:
+  `jsonb` gives them back in an order of its own, and only the first four are shown.
+- **Each filter in use costs one more facets request**, on the query without it: counted with its own values, it
+  would not list the others it could also keep. Results do not wait for them.
 - **Opening an asset writes**: it marks it as seen, then refreshes the unseen count.
 - The header reads health every 30 seconds, and names only the database, the sync and the browsers. The rest of what
   fails is in the activity panel.
@@ -125,7 +148,7 @@ Build a term with `quote`, never by hand: a tag or a name with a space becomes t
 ## Tests
 
 `make ui-check` checks types and runs `src/lib/*.test.ts` with `node --test`, so with no dependency: how a
-query is cut, edited and corrected, that `quote` prints like the Go one, how a change reads, the settings no
+query is cut, edited and corrected, what a filter reads and writes in it, that `quote` prints like the Go one, what moved in a change, the feed by day, how a list sorts, the settings no
 group names, Go durations, ages and sizes, the address of a search, and that the lists copied from the server
 follow it. A module tested there cannot import `api.ts`, which needs
 SvelteKit. The screens have no test. `internal/ui/ui_test.go` guards the fallback,

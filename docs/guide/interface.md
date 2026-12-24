@@ -4,8 +4,11 @@ description: The screens of the console, what each one is for, and how triage wo
 
 # Interface
 
-The console is served by Recon itself, at its public URL. You sign in once with the API key, and the session
-lasts 30 days. Changing the key ends every session.
+Sign in at the public URL with the API key. The eye reveals it until you hide it or submit.
+Sessions last 30 days. Changing the key ends all sessions.
+
+On small screens, open the main menu beside the logo: the number on it counts the unseen changes. In Settings,
+tap the current section to switch or to sign out. Escape closes either menu.
 
 ```mermaid
 flowchart LR
@@ -23,23 +26,60 @@ flowchart LR
 
 | Screen | Question it answers | What you do there |
 |---|---|---|
-| **Search** | Which assets are worth a look? | write a [query](search.md), click facets, save it, export it |
+| **Search** | Which assets are worth a look? | write a [query](search.md) or pick filters, save it, export it |
 | **Asset** | What do I know about this one, and why is it here? | triage, note, probe now, render now, follow a pivot |
 | **Changes** | What moved since I last looked? | filter with the same language, mark as seen |
-| **Programs** | What am I hunting on? | create a manual program, sync now, open one |
+| **Programs** | What am I hunting on? | create a manual program, sync now, open one or its assets |
 | **Program** | What is in scope here? | add or close a local rule, pause or archive, set auto-scan, add hosts and URLs |
 | **Wildcards** | What have I not scanned in a while? | scan one, scan the N oldest, turn the certificate feed off for one |
-| **Runs** | What did the last scans bring? | read the last 100 runs by kind, their errors, what each source returned |
+| **Runs** | What did the last scans bring? | read the last 100 runs by kind and state, their errors, open what one found or changed |
 | **Settings** | What is in effect, and is everything up? | rename, delete or alert on a saved search, read the last notifications, sign out |
+
+## Settings
+
+| Section | What you find there |
+|---|---|
+| Overview | Service status, queue size, screenshot storage and the running version |
+| Saved searches | Rename or delete a search, or switch its alerts on or off |
+| Notifications | Recent messages and their delivery status |
+| Configuration | Read-only values grouped by topic, open on a wide screen and folded on a small one |
+
+Bookmark a section to return to it directly after signing in. If saved searches fail to load, choose
+**Retry**. Notifications refresh every 30 seconds and keep the last list visible if a refresh fails.
 
 ## Search
 
 - Services are listed by default. The **hosts** view groups them by name or address.
+- On a wide screen the list is a table: status, technologies, network, program and age each keep their column.
 - The **screenshot grid** is the fastest way to scan a large result by eye.
-- `/` puts the cursor in the query. A click on a facet value adds it, another one removes it.
+- `/` puts the cursor in the query. The [filters](search.md#facets) under it pick or exclude values, and each one in
+  use says what it holds. **Clear all** empties the query.
+- **Saved searches** opens a saved one, or saves the current one under a name.
 - The whole search is in the address, so it can be bookmarked.
 - Export gives URLs, hosts, CSV or JSON lines, up to 100,000 rows. CSV and JSON list the matching assets one
   by one, in the hosts view too.
+
+## Changes
+
+The feed groups by day, then by asset: what happened in a row to one asset is one block. Each change shows **what
+moved and nothing else**: the old value and the new one, or what left a list (`-`) and what entered it (`+`).
+
+- **Unseen** is the default view. **All** adds the changes already seen.
+- The box takes the [search language](search.md), plus the kind of a change. The filters pick or exclude kinds and
+  programs.
+- A block stops at six changes. Open the asset for the rest.
+
+## Lists
+
+Programs, Wildcards and Runs share the same habits:
+
+- The filters are in the address: going back to a list finds it as you left it.
+- Each filter says how many rows it would show.
+- In Programs and Wildcards, a click on a column name sorts by it, a second one reverses it. Runs are newest first.
+- A number of assets, wildcards or changes opens them.
+
+**Scan the oldest**, in Wildcards, asks how many first. It takes the oldest recons among the rows the filters leave,
+whatever the table is sorted by.
 
 ## Asset
 

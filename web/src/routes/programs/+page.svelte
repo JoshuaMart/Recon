@@ -1,9 +1,15 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
+	import { afterNavigate, goto } from '$app/navigation';
 	import { onMount } from 'svelte';
 	import { api, message } from '#lib/api.ts';
-	import { ago, capitalize, count, label } from '#lib/format.ts';
+	import { ago, capitalize, count, dateTime, label } from '#lib/format.ts';
+	import { searchURL } from '#lib/links.ts';
+	import { param, setParams } from '#lib/params.ts';
+	import { quote } from '#lib/query.ts';
+	import { sorted } from '#lib/sort.ts';
 	import type { Program } from '#lib/types.ts';
+	import Popover from '#lib/components/Popover.svelte';
+	import SortHeader from '#lib/components/SortHeader.svelte';
 
 	interface Sync {
 		programs?: Record<string, number>;
@@ -12,10 +18,16 @@
 
 	let programs = $state<Program[]>([]);
 	let loaded = $state(false);
-	let filter = $state<'active' | 'paused' | 'archived' | 'all'>('active');
+	const states = ['active', 'paused', 'archived', 'all'];
+	const filter = $derived(param('state', states));
+	const onPlatform = $derived(param('platform'));
+	const sort = $derived(param('sort') || 'name');
+	// Typed here first: read back from the address, a slow answer would undo a letter.
 	let text = $state('');
-	let onPlatform = $state('');
-	let creating = $state(false);
+	afterNavigate(({ type }) => {
+		if (type !== 'goto') text = param('q');
+	});
+
 	let name = $state('');
 	let platform = $state('');
 	let error = $state('');
@@ -30,13 +42,19 @@
 		load().catch((e) => (notice = message(e)));
 	});
 
-	const rows = $derived(
+	const columns = {
+		name: (p: Program) => p.name,
+		rules: (p: Program) => p.open_rules ?? 0,
+		wildcards: (p: Program) => p.wildcards ?? 0,
+		updated: (p: Program) => Date.parse(p.updated_at)
+	};
+	// What the other filters leave, so that a state says how many it would show.
+	const found = $derived(
 		programs
-			.filter((p) => filter === 'all' || p.state === filter)
 			.filter((p) => !onPlatform || platformOf(p) === onPlatform)
 			.filter((p) => !text || p.name.toLowerCase().includes(text.toLowerCase()) || (p.platform ?? '').includes(text.toLowerCase()))
-			.sort((a, b) => a.name.localeCompare(b.name))
 	);
+	const rows = $derived(sorted(sorted(found.filter((p) => filter === 'all' || p.state === filter), 'name', columns), sort, columns));
 	// A manual program has no platform: it is filed under manual.
 	const platformOf = (p: Program) => (p.origin === 'manual' ? 'manual' : (p.platform ?? 'unknown'));
 	const platforms = $derived(
@@ -44,7 +62,9 @@
 			.map((k) => [k, programs.filter((p) => platformOf(p) === k).length] as const)
 			.sort((a, b) => a[0].localeCompare(b[0]))
 	);
-	const by = $derived((s: string) => programs.filter((p) => p.state === s).length);
+	const by = (s: string) => (s === 'all' ? found : found.filter((p) => p.state === s)).length;
+
+	const onsort = (sort: string) => setParams({ sort: sort === 'name' ? '' : sort });
 
 	async function create(e: SubmitEvent) {
 		e.preventDefault();
@@ -77,73 +97,75 @@
 
 <svelte:head><title>Programs · Recon</title></svelte:head>
 
-<div class="page">
+<div class="page wide fill">
 	<div class="page-head">
-		<div>
-			<h1>Programs</h1>
-			<p class="num">{count(by('active'))} active · {count(by('paused'))} paused · {count(by('archived'))} archived</p>
-		</div>
-		<div class="actions">
+		<h1>Programs</h1>
+		<div class="toolbar">
 			<button class="btn" type="button" onclick={sync} disabled={syncing}>{syncing ? 'Syncing…' : 'Sync now'}</button>
-			<button class="btn btn-primary" type="button" onclick={() => (creating = !creating)} aria-expanded={creating}>New program</button>
+			<Popover label="New program" width={340} class="btn btn-primary">
+				{#snippet trigger()}New program{/snippet}
+				{#snippet children()}
+					<form class="create" onsubmit={create}>
+						<label>Name <input class="input" bind:value={name} required placeholder="MSRC" /></label>
+						<label>Platform <input class="input" bind:value={platform} placeholder="optional" /></label>
+						<p class="muted small">Its scope is the rules you add next. The sync never touches it.</p>
+						{#if error}<p class="error small" role="alert">{error}</p>{/if}
+						<button class="btn btn-primary" type="submit" disabled={!name.trim()}>Create</button>
+					</form>
+				{/snippet}
+			</Popover>
 		</div>
 	</div>
 
-	{#if creating}
-		<form class="panel create" onsubmit={create}>
-			<h2>A manual program</h2>
-			<div class="fields">
-				<label>Name <input class="input" bind:value={name} required placeholder="MSRC" /></label>
-				<label>Platform <input class="input" bind:value={platform} placeholder="optional" /></label>
-				<button class="btn btn-primary" type="submit" disabled={!name.trim()}>Create</button>
-			</div>
-			<p class="muted small">Its scope is the rules you add next. The sync never touches it.</p>
-			{#if error}<p class="error">{error}</p>{/if}
-		</form>
-	{/if}
 	{#if notice}<p class="notice" role="status">{notice}</p>{/if}
 
-	<div class="filters">
+	<div class="toolbar">
+		<label class="sr-only" for="find">Find a program</label>
+		<input id="find" class="input find" type="search" placeholder="Find a program" bind:value={text} oninput={() => setParams({ q: text })} />
 		<div role="group" aria-label="State" class="seg-group">
-			{#each ['active', 'paused', 'archived', 'all'] as const as s (s)}
-				<button class="seg" type="button" aria-pressed={filter === s} onclick={() => (filter = s)}>{s === 'all' ? 'All' : capitalize(s)}</button>
+			{#each states as s (s)}
+				<button class="seg" type="button" aria-pressed={filter === s} onclick={() => setParams({ state: s === 'active' ? '' : s })}>
+					{capitalize(s)} <span class="num">{count(by(s))}</span>
+				</button>
 			{/each}
 		</div>
-		<label class="sr-only" for="find">Find a program</label>
-		<input id="find" class="input" type="search" placeholder="Find a program" bind:value={text} />
 		<label class="sr-only" for="on-platform">Platform</label>
-		<select id="on-platform" class="select" bind:value={onPlatform}>
+		<select id="on-platform" class="select" value={onPlatform} onchange={(e) => setParams({ platform: e.currentTarget.value })}>
 			<option value="">Every platform</option>
 			{#each platforms as [p, n] (p)}<option value={p}>{p} ({n})</option>{/each}
 		</select>
 	</div>
 
 	<div class="table-wrap">
-		<table>
+		<table class="stack">
 			<thead>
 				<tr>
-					<th scope="col">Program</th>
-					<th scope="col">Origin</th>
+					<SortHeader name="name" label="Program" {sort} {onsort} />
+					<th scope="col">Platform</th>
 					<th scope="col">State</th>
-					<th scope="col" class="end">Rules</th>
-					<th scope="col" class="end">Wildcards</th>
+					<SortHeader name="rules" label="Rules" {sort} {onsort} end down />
+					<SortHeader name="wildcards" label="Wildcards" {sort} {onsort} end down />
 					<th scope="col">Auto-scan</th>
-					<th scope="col">Updated</th>
+					<SortHeader name="updated" label="Updated" {sort} {onsort} down />
+					<th scope="col"><span class="sr-only">Assets</span></th>
 				</tr>
 			</thead>
 			<tbody>
 				{#each rows as p (p.id)}
 					<tr>
-						<td><a class="name" href="/programs/{p.id}">{p.name}</a>{#if p.bounty === false}<span class="muted small"> · VDP</span>{/if}</td>
-						<td class="muted">{p.origin === 'manual' ? 'manual' : p.platform ?? p.origin}</td>
+						<td><a class="name" href="/programs/{p.id}">{p.name}</a>{#if p.bounty === false}<span class="badge vdp">VDP</span>{/if}</td>
+						<td class="muted">{platformOf(p)}</td>
 						<td><span class="badge {p.state === 'active' ? 'ok' : p.state === 'paused' ? 'warn' : ''}">{p.state}</span></td>
-						<td class="num end">{p.open_rules ?? '—'}</td>
-						<td class="num end">{p.wildcards ?? '—'}</td>
-						<td class="muted">{label(p.effective_auto_scan)}{p.auto_scan ? '' : ' (default)'}</td>
-						<td class="muted num">{ago(p.updated_at)}</td>
+						<td class="num end" data-label="Rules">{p.open_rules ?? '—'}</td>
+						<td class="num end" data-label="Wildcards">
+							{#if p.wildcards}<a class="plain" href="/wildcards?program={p.id}">{p.wildcards}</a>{:else}<span class="zero">{p.wildcards ?? '—'}</span>{/if}
+						</td>
+						<td class="muted" data-label="Auto-scan">{label(p.effective_auto_scan)}{p.auto_scan ? '' : ' (default)'}</td>
+						<td class="muted num" data-label="Updated" title={dateTime(p.updated_at)}>{ago(p.updated_at)}</td>
+						<td class="end act"><a class="btn btn-sm" href={searchURL('program:' + quote(p.name))} aria-label="Search the assets of {p.name}">Assets</a></td>
 					</tr>
 				{:else}
-					<tr><td colspan="7" class="empty">{loaded ? 'No program matches.' : 'Loading…'}</td></tr>
+					<tr><td colspan="8" class="empty">{loaded ? 'No program matches.' : 'Loading…'}</td></tr>
 				{/each}
 			</tbody>
 		</table>
@@ -151,40 +173,31 @@
 </div>
 
 <style>
-	.actions,
-	.filters {
-		display: flex;
-		gap: 8px;
-		align-items: center;
-		flex-wrap: wrap;
-	}
-	.filters .input {
+	.find {
 		width: 240px;
 	}
-	.create .fields {
+	.create {
 		display: flex;
+		flex-direction: column;
 		gap: 12px;
-		align-items: flex-end;
-		flex-wrap: wrap;
+		padding: 10px;
 	}
 	.create label {
 		display: flex;
 		flex-direction: column;
-		gap: 4px;
+		gap: 5px;
 		font-size: 13px;
 		color: var(--muted);
 	}
-	table {
-		min-width: 760px;
+	.create .btn {
+		justify-content: center;
 	}
-	.name {
-		color: var(--text-strong);
-		text-decoration: none;
-		font-weight: 500;
+	.vdp {
+		margin-left: 8px;
 	}
-	@media (hover: hover) {
-		.name:hover {
-			color: var(--accent-text);
+	@media (max-width: 720px) {
+		.find {
+			width: 100%;
 		}
 	}
 </style>

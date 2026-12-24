@@ -4,10 +4,8 @@
 	import { searchURL } from '#lib/links.ts';
 	import type { SavedSearch } from '#lib/types.ts';
 
-	/** The page shows what an edit was refused for. */
-	let { notice = $bindable() }: { notice: string } = $props();
-
-	let saved = $state<SavedSearch[]>([]);
+	let notice = $state('');
+	let saved = $state<SavedSearch[] | null>(null);
 	let editing = $state('');
 	let editName = $state('');
 	let deleting = $state('');
@@ -15,7 +13,15 @@
 	async function load() {
 		saved = (await api.get<{ saved_searches: SavedSearch[] }>('/api/saved-searches')).saved_searches;
 	}
-	onMount(load);
+	async function initialLoad() {
+		notice = '';
+		try {
+			await load();
+		} catch (e) {
+			notice = message(e);
+		}
+	}
+	onMount(initialLoad);
 
 	/** Whether the edit was stored. */
 	async function patch(s: SavedSearch, body: Record<string, unknown>): Promise<boolean> {
@@ -54,8 +60,14 @@
 </script>
 
 <section class="panel" aria-label="Saved searches">
-	<h2>Saved searches</h2>
-	{#if saved.length}
+	{#if notice}<p class="error small" role="alert">{notice}</p>{/if}
+	{#if !saved}
+		{#if notice}
+			<div><button class="btn" type="button" onclick={initialLoad}>Retry</button></div>
+		{:else}
+			<span class="muted small" role="status">Loading saved searches…</span>
+		{/if}
+	{:else if saved.length}
 		<ul class="saved">
 			{#each saved as s (s.id)}
 				<li>
@@ -91,7 +103,7 @@
 			{/each}
 		</ul>
 	{:else}
-		<p class="muted small">None yet. Save one from the search screen.</p>
+		<p class="muted small">No saved searches yet. Save a query from the <a href="/">Search</a> page.</p>
 	{/if}
 </section>
 
@@ -123,6 +135,7 @@
 		gap: 2px;
 	}
 	.what a {
+		overflow-wrap: anywhere;
 		font-weight: 500;
 		text-decoration: none;
 	}
@@ -133,6 +146,8 @@
 		white-space: nowrap;
 	}
 	.rename {
+		min-width: 0;
+		align-items: center;
 		flex: 1 1 280px;
 		display: flex;
 		gap: 8px;
@@ -158,5 +173,16 @@
 		background: var(--bad-bg);
 		border-color: transparent;
 		color: oklch(0.9 0.06 25);
+	}
+	@media (max-width: 520px) {
+		.rename { flex-wrap: wrap; }
+		.rename .input {
+			flex-basis: 100%;
+			font-size: 16px;
+			height: 44px;
+		}
+		.btn, .toggle { min-height: 44px; }
+		.saved li { justify-content: space-between; }
+		.what { flex-basis: 100%; }
 	}
 </style>

@@ -3,13 +3,16 @@
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
 	import { api, type ApiError, message, refusal } from '#lib/api.ts';
-	import { count, plural } from '#lib/format.ts';
+	import { changeKinds } from '#lib/change.ts';
+	import { changeFilter, programFilter, programOptions } from '#lib/filters.ts';
+	import { count, label, plural } from '#lib/format.ts';
 	import { qs } from '#lib/links.ts';
 	import type { Change, Program } from '#lib/types.ts';
 	import { refreshUnseen, unseen } from '#lib/unseen.svelte.ts';
 	import More from '#lib/components/More.svelte';
-	import FeedFilters from './FeedFilters.svelte';
-	import FeedTable from './FeedTable.svelte';
+	import QueryFilters from '#lib/components/QueryFilters.svelte';
+	import QueryInput from '#lib/components/QueryInput.svelte';
+	import Feed from './Feed.svelte';
 
 	interface FeedPage {
 		query: string;
@@ -78,6 +81,14 @@
 		}
 	}
 
+	const kinds = changeKinds.map((value) => ({ value, label: label(value) }));
+	const menus = $derived([
+		{ filter: changeFilter, options: kinds },
+		{ filter: programFilter, options: programOptions(programs) }
+	]);
+	// The feed's own field, which the search refuses.
+	const extra = [{ name: 'change', doc: 'the kind of change', example: 'change:port_opened,tech_version_changed' }];
+
 	onMount(() => {
 		api.get<{ programs: Program[] }>('/api/programs').then((r) => (programs = r.programs));
 	});
@@ -92,57 +103,71 @@
 
 <svelte:head><title>Changes · Recon</title></svelte:head>
 
-<div class="page feed">
-	<div class="head">
-		<div class="page-head">
-			<div>
-				<h1>Changes</h1>
-				<p>What moved in the inventory, newest first. Opening an asset marks its changes as seen.</p>
-			</div>
-			<div class="actions">
-				<div role="group" aria-label="View" class="seg-group">
-					<button class="seg" type="button" aria-pressed={view === 'unseen'} onclick={() => nav({ view: 'unseen' })}>
-						<!-- The global count: shown only when nothing narrows the feed. -->
-						Unseen{#if unseen.count && !q && !run}<span class="num muted"> {unseen.count}{unseen.capped ? '+' : ''}</span>{/if}
-					</button>
-					<button class="seg" type="button" aria-pressed={view === 'all'} onclick={() => nav({ view: 'all' })}>All</button>
-				</div>
-				{#if view === 'unseen' && changes.length}
-					<button class="btn" type="button" onclick={markSeen} disabled={marking}>{marking ? 'Marking…' : 'Mark as seen'}</button>
-				{/if}
+<div class="page wide fill">
+	<div class="page-head">
+		<div>
+			<h1>Changes</h1>
+			<p>What moved, newest first. Opening an asset marks its changes as seen.</p>
+		</div>
+		<div class="toolbar">
+			{#if view === 'unseen' && changes.length}
+				<!-- Every page of them, not only the rows loaded. -->
+				<button class="btn" type="button" onclick={markSeen} disabled={marking}>
+					{marking ? 'Marking…' : q || run ? 'Mark all that match as seen' : 'Mark all as seen'}
+				</button>
+			{/if}
+			<div role="group" aria-label="View" class="seg-group">
+				<button class="seg" type="button" aria-pressed={view === 'unseen'} onclick={() => nav({ view: 'unseen' })}>
+					<!-- The global count: shown only when nothing narrows the feed. -->
+					Unseen{#if unseen.count && !q && !run}<span class="num">{unseen.count}{unseen.capped ? '+' : ''}</span>{/if}
+				</button>
+				<button class="seg" type="button" aria-pressed={view === 'all'} onclick={() => nav({ view: 'all' })}>All</button>
 			</div>
 		</div>
-
-		{#if run}
-			<p class="notice run">
-				The changes one run caused. <a href="/runs/{run}">Open the run</a> ·
-				<button type="button" class="link" onclick={() => nav({ run: '' })}>Show every run</button>
-			</p>
-		{/if}
-
-		<FeedFilters {q} {view} {run} {programs} {nav} />
-		{#if error}<p class="error" role="alert">{error.message}</p>{/if}
-		{#if notice}<p class="notice" role="status">{notice}</p>{/if}
 	</div>
 
-	<FeedTable {changes} {loaded} {q} {view} onall={() => nav({ view: 'all' })}>
-		{#snippet more()}
-			{#if next && loaded}<More onmore={loadMore} />{/if}
-		{/snippet}
-	</FeedTable>
+	{#if run}
+		<p class="notice run">
+			The changes one run caused. <a href="/runs/{run}">Open the run</a> ·
+			<button type="button" class="link" onclick={() => nav({ run: '' })}>Show every run</button>
+		</p>
+	{/if}
+
+	<div class="narrow">
+		<QueryInput {q} context={view + run} label="Filter changes" placeholder="tech:wordpress -change:render_changed" {extra} onsearch={(q) => nav({ q })} />
+		<QueryFilters {q} {menus} {nav} />
+	</div>
+	{#if error}<p class="error" role="alert">{error.message}</p>{/if}
+	{#if notice}<p class="notice" role="status">{notice}</p>{/if}
+
+	{#if changes.length}
+		<Feed {changes} mark={view === 'all'}>
+			{#snippet more()}
+				{#if next && loaded}<More onmore={loadMore} />{/if}
+			{/snippet}
+		</Feed>
+	{:else if !loaded}
+		<p class="empty" role="status">Loading…</p>
+	{:else if !error}
+		<div class="empty">
+			<p>{view === 'unseen' ? 'Nothing unseen' : 'No change'}{q || run ? ' for this filter' : view === 'unseen' ? '. You are up to date' : ' yet'}.</p>
+			{#if q}<button class="btn" type="button" onclick={() => nav({ q: '' })}>Clear all</button>{/if}
+			{#if view === 'unseen'}<button class="btn" type="button" onclick={() => nav({ view: 'all' })}>Show the changes already seen</button>{/if}
+		</div>
+	{/if}
 </div>
 
 <style>
-	.head {
-		display: flex;
-		flex-direction: column;
+	.page,
+	.narrow {
 		gap: 12px;
 	}
-	.actions {
+	.narrow {
 		display: flex;
-		gap: 10px;
-		align-items: center;
-		flex-wrap: wrap;
+		flex-direction: column;
+	}
+	.empty p {
+		margin: 0 0 14px;
 	}
 	.link {
 		font: inherit;
@@ -155,16 +180,5 @@
 	}
 	.run {
 		margin: 0;
-	}
-	/* A wide screen keeps the title and the filters in view: the table
-	   scrolls under them. */
-	@media (min-width: 721px) {
-		.feed {
-			height: 100%;
-			padding-bottom: 24px;
-		}
-		.head {
-			flex: none;
-		}
 	}
 </style>

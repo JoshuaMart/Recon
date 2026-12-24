@@ -33,9 +33,10 @@ flowchart LR
 Use `Quote`, or build a `Term` and print it, to write a query from Go: facets, pivots and the certificate
 notification do. `quote` in `web/src/lib/query.ts` is a copy of the same rule: change both.
 
-**The interface does not use the AST.** Its chips and facets split and join the text in
+**The interface does not use the AST.** Its filters and terms split and join the text in
 `web/src/lib/query.ts`, which knows quotes, parentheses, expressions and `NOT`. A query with a top level `OR` is
-one chip there, and takes parentheses when a term is added.
+one term there, and takes parentheses when a term is added. It ignores the `Term` of a facet and writes its own, to
+hold several values in one term.
 
 ## NULL and negation
 

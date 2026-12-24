@@ -63,6 +63,23 @@
 	gap: 6px;
 }
 
+@media (max-width: 720px) {
+	.seg-group {
+		max-width: 100%;
+		overflow-x: auto;
+		scrollbar-width: none;
+	}
+	.seg {
+		flex: none;
+		height: 36px;
+	}
+}
+
+.seg .num {
+	font-size: 12px;
+	color: var(--faint);
+}
+
 .seg[aria-pressed='true'] {
 	background: var(--pressed);
 	color: var(--text-strong);

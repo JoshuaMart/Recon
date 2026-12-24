@@ -14,7 +14,7 @@
 	{#if page.url.pathname !== '/login'}
 		<Header />
 	{/if}
-	<main>
+	<main class:login={page.url.pathname === '/login'}>
 		{@render children()}
 	</main>
 </div>
@@ -30,5 +30,10 @@
 		min-height: 0;
 		overflow-y: auto;
 		scrollbar-gutter: stable;
+	}
+	/* Neither scrolls here: a list scrolls on its own. */
+	main.login, main:has(> :global(.fill)) { scrollbar-gutter: auto; }
+	@media (max-width: 720px) {
+		main { scrollbar-gutter: auto; }
 	}
 </style>

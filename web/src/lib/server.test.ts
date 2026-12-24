@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { changeKinds } from './change.ts';
 import { groups } from './config.ts';
+import { filters } from './filters.ts';
 
 const read = (path: string) => readFileSync(new URL('../../../' + path, import.meta.url), 'utf8');
 
@@ -25,9 +26,12 @@ test('every kind of change can be picked in the feed', () => {
 });
 
 test('every facet the server counts is shown', () => {
-	const served = strings('internal/search/facets.go', 'var facets = []struct {', '\n}\n', /^\t\{"(\w+)"/gm);
-	const shown = strings('web/src/routes/Facets.svelte', 'facetOrder', '];', /\['(\w+)'/g);
-	assert.deepEqual(shown.toSorted(), served.toSorted());
+	// Its name and the field a value turns into: with another field, a filter would not see its own terms.
+	const read = (each: RegExp) => strings('internal/search/facets.go', 'var facets = []struct {', '\n}\n', each);
+	const names = read(/^\t\{"(\w+)"/gm);
+	const fields = read(/^\t\{"\w+", ".*?", "(\w+)"/gm);
+	const served = names.map((name, i) => `${name} ${fields[i]}`);
+	assert.deepEqual(filters.map((f) => `${f.facet} ${f.field}`).toSorted(), served.toSorted());
 });
 
 test('every triage state has its button', () => {

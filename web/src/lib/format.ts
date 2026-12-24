@@ -36,6 +36,18 @@ export function dateTime(iso: string | null | undefined): string {
 	return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
+/** "Today", "Yesterday", then the date, in the time of the reader. */
+export function day(iso: string, now = Date.now()): string {
+	const at = new Date(iso);
+	const midnight = new Date(now);
+	midnight.setHours(0, 0, 0, 0);
+	if (at >= midnight) return 'Today';
+	midnight.setDate(midnight.getDate() - 1);
+	if (at >= midnight) return 'Yesterday';
+	const year = at.getFullYear() === midnight.getFullYear() ? undefined : 'numeric';
+	return at.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year });
+}
+
 const nf = new Intl.NumberFormat('en-US');
 export const count = (n: number) => nf.format(n).replace(/,/g, ' ');
 
