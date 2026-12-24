@@ -12,6 +12,7 @@ flowchart LR
   W[Wildcard recon] --> A[asset]
   CT[Certificate] --> A
   R[Scope rule naming<br/>a host or a URL] --> A
+  N[Name read in another<br/>asset's certificate or page] --> A
   M[Manual entry] --> A
   A --> S{in scope?}
   S -->|yes| P[probed]
@@ -23,13 +24,14 @@ flowchart LR
 | Wildcard recon | when you ask, or on a new wildcard | measured by the recon itself | already done |
 | [Certificate](certificate-transparency.md) | alone, all the time | a candidate | DNS, at once |
 | Scope rule | when the rule is added | a candidate | DNS, within 15 minutes |
+| Mention in a certificate or a page | alone, every 15 minutes | a candidate | DNS, within 15 minutes |
 | Manual entry | when you type it | a candidate | everything, at once |
 
 A **candidate** is a name nothing has confirmed yet. Only a scanner confirms one: a certificate proves that a
 name was issued, not that it answers.
 
-The first probe of a scope rule or a manual entry is made by verification. With `verification.enabled` off,
-those names wait. Names from certificates do not.
+The first probe of a scope rule, a mention or a manual entry is made by verification. With
+`verification.enabled` off, those names wait. Names from certificates do not.
 
 ## Wildcard recon
 
@@ -75,6 +77,26 @@ is in [Runs and runners](runs.md).
 Some enumeration sources need an API key. The keys belong to FastRecon: `.env` for the one in the stack, the
 job definition for Scaleway. Recon neither stores nor sees them. A source without its key is reported as
 `skipped_no_key`.
+
+## Mentions
+
+An asset names others. The certificate of `mail.example.com` is often valid for `smtp.example.com` too, and a page
+loads its scripts from `cdn.example.com`. Every 15 minutes, Recon reads those names in what it already holds, and
+adds the ones it does not know. Finding them sends nothing to anyone.
+
+| Read in | Holds |
+|---|---|
+| the certificate of a service | the names it is valid for, `*.` ones left out |
+| a rendered page | the hosts it loaded something from |
+| the redirects of a page | the hosts the browser went through |
+
+- **Only a host under one of your wildcards and in scope is added.** An exclusion holds, and the others are not even
+  stored: any page names dozens of third parties.
+- **The host goes to the program of the wildcard**, even when the page belongs to another program.
+- **A name proves nothing.** It is a candidate until a probe answers, and leaves like any candidate that never does.
+- An archived host is not brought back by its name.
+
+`source:mentioned` finds them, and the asset's page says which asset named each one.
 
 ## The port list
 

@@ -37,7 +37,7 @@ file it is in.
 | Lifecycle | a render and a report settling one service at once |
 | Runs | a process that dies between the start of a job and its record |
 | Enrichment | ASN and country lookups, unless the GeoLite2 files are on the machine |
-| Storage | migrations over existing rows, but `00016` |
+| Storage | migrations over existing rows, but `00016` and `00018` |
 | Deployment | the pruning of old dumps, that both Compose files agree, the isolation in CI |
 | Wiring | the Scaleway runner and the health checks as `serve` builds them |
 

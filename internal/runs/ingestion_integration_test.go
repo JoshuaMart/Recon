@@ -4,6 +4,7 @@ package runs_test
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -200,5 +201,25 @@ func TestOnlyASourceThatFailedIsCounted(t *testing.T) {
 	}
 	if s := summary(t, f.recon(t)); s.SourcesFailing != 1 {
 		t.Errorf("%d sources failing, want crt", s.SourcesFailing)
+	}
+}
+
+// The names of a certificate are what the hosts mentioned are read from: those
+// of the last answer, and none once it comes without one.
+func TestAServiceKeepsTheNamesOfItsCertificate(t *testing.T) {
+	secured := string(readFixture(t))
+	const cert = `"tls": {`
+	if strings.Count(secured, cert) != 1 {
+		t.Fatal("the fixture no longer holds one certificate")
+	}
+	f := setup(t, []byte(secured), []byte(strings.Replace(secured, cert, `"unused": {`, 1)))
+	names := func() []string { return current(t, f.st, f.program.ID, "service", "api.example.com:443/tcp").CertNames }
+	f.recon(t)
+	if got, want := names(), []string{"api.example.com", "www.example.com"}; !slices.Equal(got, want) {
+		t.Errorf("names = %q, want %q", got, want)
+	}
+	f.recon(t)
+	if got := names(); len(got) != 0 {
+		t.Errorf("names = %q after an answer without a certificate", got)
 	}
 }

@@ -65,7 +65,7 @@ var fields = byName([]Field{
 	{Name: "favicon", Kind: KText, column: "ac.favicon_hash", Doc: "the favicon's mmh3 hash", Example: "favicon:-1293034"},
 	{Name: "external", Kind: KArray, column: "ac.external_hosts", Doc: "a third party host the page contacted", Example: "external:*.intercom.io"},
 	{Name: "websocket", Kind: KArray, column: "ac.web_sockets", Doc: "a WebSocket URL the page opened", Example: "websocket:wss://*"},
-	{Name: "source", Kind: KEnum, column: "a.discovery_source", Values: []string{"fastrecon", "certstream", "bbot", "scopesextractor", "manual"}, Doc: "how the asset first appeared", Example: "source:certstream"},
+	{Name: "source", Kind: KEnum, column: "a.discovery_source", Values: []string{"fastrecon", "certstream", "bbot", "scopesextractor", "manual", "mentioned"}, Doc: "how the asset first appeared", Example: "source:certstream"},
 	{Name: "first_seen", Kind: KDate, column: "ac.first_seen", Doc: "a date, or an age: <7d is less than seven days ago", Example: "first_seen:<24h"},
 	{Name: "last_seen", Kind: KDate, column: "ac.last_seen", Doc: "a date or an age", Example: "last_seen:>30d"},
 	{Name: "last_changed", Kind: KDate, column: "ac.last_changed", Doc: "a date or an age", Example: "last_changed:<24h"},
