@@ -1,4 +1,4 @@
-import type { Config } from './config.ts';
+import type { Values } from './config.ts';
 
 export interface Row {
 	asset_id: string;
@@ -239,7 +239,8 @@ export interface Asset {
 /** A change as the history of one asset gives it. */
 export type AssetChange = Pick<Change, 'kind' | 'layer' | 'before' | 'after' | 'run_id' | 'at'>;
 
-export interface Settings {
-	config: Config;
+export interface Settings extends Values {
+	/** The names given to Recon that are no setting. */
+	ignored: { name: string; source: string }[];
 	screenshots: { count: number; bytes: number };
 }

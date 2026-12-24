@@ -25,12 +25,13 @@ flowchart LR
 - A variable is `RECON_` and the path in capitals, two underscores between levels: `verification.batch` is
   `RECON_VERIFICATION__BATCH`. `render.browsers` takes its addresses separated by commas; the other lists, such as
   `discovery.ports`, are set in the file only.
-- A wrong value stops the start, with every problem listed. A misspelled name is ignored without a word:
-  check **Settings**, which shows what is in effect.
+- A wrong value stops the start, with every problem listed. A misspelled name does not, and leaves the default
+  in place: **Settings** lists the names it ignored, and what differs from the defaults.
 
 The two Docker stacks use no file: they pass the common settings from `.env`, whose names are shorter
 (`.env.example` explains each). For any other setting, add its `RECON_*` line under `environment` of the
-`recon` service.
+`recon` service. Then run `make up`, or `make prod-up`: restarting the container does not read `.env` again.
+For a setting that only a file holds, mount one in the service and start it with `serve -config` and its path.
 
 | Changing | Also |
 |---|---|

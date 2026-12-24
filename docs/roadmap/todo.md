@@ -26,7 +26,7 @@ file it is in.
 | Should a declared URL die with its service? | it stays `active` for good: it has no HTTP result of its own |
 | Is `runner.grace` worth keeping? | a run is closed at its deadline, so the longer token is refused with a `409` |
 | Which settings should `.env` offer? | `runner.slots`, `fastrecon.slots`, `verification.batch`, `ct.max_per_hour`, `ct.reload` need an edit of the Compose file |
-| Should an unknown setting stop the start? | it is ignored, so a typo leaves the default in place |
+| Should an unknown setting stop the start? | no: the default stays in place, and Settings names it |
 
 ## Missing tests
 

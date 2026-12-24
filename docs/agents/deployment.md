@@ -42,7 +42,8 @@ its `RECON_*` line is in the `environment` of `recon`. For one that the owner sh
 - An empty variable still overrides the default. Pass one only for a setting that accepts being empty.
 - Only a list of texts can come from a variable, separated by commas (`RECON_RENDER__BROWSERS`):
   `RECON_DISCOVERY__PORTS=80,443` fails the start.
-- An unknown key, in the file or in the environment, is ignored without a warning.
+- An unknown key, in the file or in the environment, does not stop the start. `Loaded.Page` (`origin.go`) gives its
+  name to the settings page, never its value: it may be a secret under a misspelled name.
 
 ## The image
 
@@ -146,6 +147,7 @@ together. One script serves the nightly loop, the Makefile and the integration t
 |---|---|
 | a failed nightly dump keeps the good ones, a dump restores over damaged data, a truncated one changes nothing, a file that is not a dump is refused | `internal/store/store_integration_test.go` |
 | the example file equals the defaults, it lists every setting and so does the settings page, no secret is shown | `internal/config/config_test.go` |
+| the source of a value, the names ignored, their values kept out | `internal/config/origin_test.go` |
 | each wrong value is refused with the name of its setting, the runner's settings together | `internal/config/validate_test.go` |
 
 Not covered: the pruning of old dumps, the isolation in CI, and that the two Compose files

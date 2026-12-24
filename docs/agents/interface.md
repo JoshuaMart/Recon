@@ -72,7 +72,7 @@ The adapter and the rest of the SvelteKit configuration are in `vite.config.ts`:
 | `src/lib/filters.ts` | the filters of the search screen (facet, title, field) and of the feed |
 | `src/lib/params.ts`, `src/lib/sort.ts` | the filters of a list in the address; its rows sorted by a column |
 | `src/lib/change.ts` | what moved in a change (`parts`), the feed by day and asset (`byDay`), a lineage step as text, the kinds of change |
-| `src/lib/config.ts` | the groups of the Settings screen, Go durations as words |
+| `src/lib/config.ts` | the groups of the Settings screen, a value in words and as written, what changed, finding a setting |
 | `src/lib/recon.ts` | queuing a recon and saying what came of it |
 | `src/lib/unseen.svelte.ts` | the one state shared between screens, the unseen count |
 | `src/lib/components/` | what more than one screen uses, and the activity panel |
@@ -88,7 +88,8 @@ The adapter and the rest of the SvelteKit configuration are in `vite.config.ts`:
 - `/api/health` is the exception, read with `fetch`: it is public, and its `503` still has a body.
 - Search and Changes read their query from the URL and change it with `nav`. Settings reads `section`
   from the URL and falls back to Overview for a missing or unknown value. Its links keep the page mounted
-  so changing sections preserves an unfinished rename, the groups opened and the notification refresh timer. A failed
+  so changing sections preserves an unfinished rename, the groups opened, the filter of the configuration and the
+  notification refresh timer. A failed
   refresh keeps the last list visible.
 - Programs, Wildcards and Runs keep their filters in the address with `param` and `setParams`, which replaces the
   entry: a filter is not a page to go back to. **A text field is typed into a local value first** and read back only
@@ -114,6 +115,9 @@ The adapter and the rest of the SvelteKit configuration are in `vite.config.ts`:
   `others` gives the terms no filter shows. Each piece of a query is shown once, by a filter or as a term.
 - One dark theme. Pair colors with words. Both menus mark the current link with `aria-current`.
   The login artwork is decorative, local and independent of the API.
+
+- **A `details` tells of every opening, even one asked by the page.** `setOpen` in `Configuration.svelte` keeps only
+  what differs from the current state: storing the rest would freeze the groups, which no longer follow the width.
 
 ## Lists kept in step by hand
 
@@ -149,7 +153,7 @@ Build a term with `quote`, never by hand: a tag or a name with a space becomes t
 
 `make ui-check` checks types and runs `src/lib/*.test.ts` with `node --test`, so with no dependency: how a
 query is cut, edited and corrected, what a filter reads and writes in it, that `quote` prints like the Go one, what moved in a change, the feed by day, how a list sorts, the settings no
-group names, Go durations, ages and sizes, the address of a search, and that the lists copied from the server
+group names, how a setting is found, shown and compared with its default, Go durations, ages and sizes, the address of a search, and that the lists copied from the server
 follow it. A module tested there cannot import `api.ts`, which needs
 SvelteKit. The screens have no test. `internal/ui/ui_test.go` guards the fallback,
 the cache headers, the missing chunk, the policy with the hash of the boot script and the missing build, on a

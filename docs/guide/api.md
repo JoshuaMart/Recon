@@ -148,7 +148,7 @@ A recon sends traffic to real targets as soon as a slot is free.
 | `GET /api/health` | public. The state of the database, sync, browsers and certificate feed, never why. `503` only when the database does not answer |
 | `GET /api/activity` | the runs, renders, feed and sync now, and in `problems` what fails, since when and why |
 | `GET /api/notifications` | the last `notifications`, sent or not, and the `channels` set |
-| `GET /api/settings` | the configuration in effect without its secrets, and the space screenshots take |
+| `GET /api/settings` | the configuration in effect in `config` and the `defaults`, without the secrets. In `sources`, `file` or `environment` for each key given a value. In `ignored`, the names that are no setting. In `screenshots`, the space they take |
 | `POST /api/session` | takes `key`, answers `204` and the cookie |
 | `DELETE /api/session` | `204`, the cookie is cleared |
 
