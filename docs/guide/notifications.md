@@ -24,10 +24,10 @@ flowchart LR
 | `lifecycle_changed` | an asset moves from one [state](verification.md) to another |
 | `scope_changed` | a rule moves an asset in or out of scope |
 | `dns_changed` | a host's addresses, CNAME chain or resolution differ |
-| `port_opened`, `port_closed` | a port of a known host opens or closes |
+| `port_opened`, `port_closed` | a port of a known host opens or closes. One a sweep could not check, as everything timed out, is not closed |
 | `http_changed` | a service's status, title, server or final URL differs, or it stops answering |
 | `tech_added`, `tech_removed`, `tech_version_changed` | a render finds other technologies than the one before |
-| `render_changed` | a render differs on anything else: redirects, headers, scripts, favicon |
+| `render_changed` | a render differs from the last page seen on anything else: redirects, headers, scripts, favicon |
 
 The first look at an asset records `new_asset` only, not each port, page and technology found on it.
 

@@ -174,6 +174,22 @@ func (q *Queries) MarkChanged(ctx context.Context, arg MarkChangedParams) error 
 	return err
 }
 
+const seeAsset = `-- name: SeeAsset :exec
+WITH a AS (UPDATE asset SET last_seen = GREATEST(asset.last_seen, $2::timestamptz) WHERE asset.id = $1)
+UPDATE asset_current SET last_seen = GREATEST(asset_current.last_seen, $2::timestamptz) WHERE asset_id = $1
+`
+
+type SeeAssetParams struct {
+	AssetID uuid.UUID `json:"asset_id"`
+	Now     time.Time `json:"now"`
+}
+
+// A known host answered a verification, which writes no asset.
+func (q *Queries) SeeAsset(ctx context.Context, arg SeeAssetParams) error {
+	_, err := q.db.Exec(ctx, seeAsset, arg.AssetID, arg.Now)
+	return err
+}
+
 const setAssetScope = `-- name: SetAssetScope :exec
 WITH a AS (UPDATE asset SET scope_status = $2 WHERE asset.id = $1 RETURNING asset.id)
 UPDATE asset_current SET scope_status = $2 WHERE asset_id = $1
@@ -191,8 +207,8 @@ func (q *Queries) SetAssetScope(ctx context.Context, arg SetAssetScopeParams) er
 
 const setDNSCurrent = `-- name: SetDNSCurrent :exec
 UPDATE asset_current
-SET dns_state = $2, ips = $3, cname = $4, cdn = $5,
-    asn = $6, asn_org = $7, country = $8
+SET dns_state = $2, ips = $3, cname = $4, cdn = CASE WHEN $5::bool THEN $6 ELSE cdn END,
+    asn = $7, asn_org = $8, country = $9
 WHERE asset_id = $1
 `
 
@@ -201,18 +217,21 @@ type SetDNSCurrentParams struct {
 	DnsState *string      `json:"dns_state"`
 	Ips      []netip.Addr `json:"ips"`
 	Cname    []string     `json:"cname"`
+	Swept    bool         `json:"swept"`
 	Cdn      *string      `json:"cdn"`
 	Asn      *int32       `json:"asn"`
 	AsnOrg   *string      `json:"asn_org"`
 	Country  *string      `json:"country"`
 }
 
+// The CDN is known from the port sweep: a pass without one says nothing of it.
 func (q *Queries) SetDNSCurrent(ctx context.Context, arg SetDNSCurrentParams) error {
 	_, err := q.db.Exec(ctx, setDNSCurrent,
 		arg.AssetID,
 		arg.DnsState,
 		arg.Ips,
 		arg.Cname,
+		arg.Swept,
 		arg.Cdn,
 		arg.Asn,
 		arg.AsnOrg,
@@ -295,18 +314,25 @@ func (q *Queries) SetTCPCurrent(ctx context.Context, arg SetTCPCurrentParams) er
 
 const touchAssetCurrent = `-- name: TouchAssetCurrent :exec
 UPDATE asset_current
-SET scope_status = $2, last_seen = GREATEST(last_seen, $3::timestamptz)
+SET scope_status = $2,
+    last_seen = CASE WHEN $3::bool THEN GREATEST(last_seen, $4::timestamptz) ELSE last_seen END
 WHERE asset_id = $1
 `
 
 type TouchAssetCurrentParams struct {
 	AssetID     uuid.UUID `json:"asset_id"`
 	ScopeStatus string    `json:"scope_status"`
+	Sighting    bool      `json:"sighting"`
 	Now         time.Time `json:"now"`
 }
 
 func (q *Queries) TouchAssetCurrent(ctx context.Context, arg TouchAssetCurrentParams) error {
-	_, err := q.db.Exec(ctx, touchAssetCurrent, arg.AssetID, arg.ScopeStatus, arg.Now)
+	_, err := q.db.Exec(ctx, touchAssetCurrent,
+		arg.AssetID,
+		arg.ScopeStatus,
+		arg.Sighting,
+		arg.Now,
+	)
 	return err
 }
 

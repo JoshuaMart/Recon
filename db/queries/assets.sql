@@ -25,17 +25,24 @@ SELECT * FROM asset_current WHERE asset_id = $1;
 
 -- name: TouchAssetCurrent :exec
 UPDATE asset_current
-SET scope_status = $2, last_seen = GREATEST(last_seen, sqlc.arg(now)::timestamptz)
+SET scope_status = $2,
+    last_seen = CASE WHEN sqlc.arg(sighting)::bool THEN GREATEST(last_seen, sqlc.arg(now)::timestamptz) ELSE last_seen END
 WHERE asset_id = $1;
+
+-- A known host answered a verification, which writes no asset.
+-- name: SeeAsset :exec
+WITH a AS (UPDATE asset SET last_seen = GREATEST(asset.last_seen, sqlc.arg(now)::timestamptz) WHERE asset.id = $1)
+UPDATE asset_current SET last_seen = GREATEST(asset_current.last_seen, sqlc.arg(now)::timestamptz) WHERE asset_id = $1;
 
 -- name: SetLifecycle :exec
 UPDATE asset_current
 SET lifecycle = $2, lifecycle_since = sqlc.arg(now)::timestamptz, last_changed = sqlc.arg(now)::timestamptz
 WHERE asset_id = $1;
 
+-- The CDN is known from the port sweep: a pass without one says nothing of it.
 -- name: SetDNSCurrent :exec
 UPDATE asset_current
-SET dns_state = $2, ips = $3, cname = $4, cdn = sqlc.narg(cdn),
+SET dns_state = $2, ips = $3, cname = $4, cdn = CASE WHEN sqlc.arg(swept)::bool THEN sqlc.narg(cdn) ELSE cdn END,
     asn = sqlc.narg(asn), asn_org = sqlc.narg(asn_org), country = sqlc.narg(country)
 WHERE asset_id = $1;
 

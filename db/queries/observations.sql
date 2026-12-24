@@ -5,6 +5,15 @@ WHERE asset_id = sqlc.arg(asset_id) AND layer = sqlc.arg(layer)
 ORDER BY observed_at DESC, id DESC
 LIMIT 1;
 
+-- The data of an asset's last observation on a layer, of that outcome when one
+-- is given.
+-- name: LastData :one
+SELECT data FROM observation
+WHERE asset_id = sqlc.arg(asset_id) AND layer = sqlc.arg(layer)
+  AND (sqlc.narg(outcome)::text IS NULL OR outcome = sqlc.narg(outcome)::text)
+ORDER BY observed_at DESC, id DESC
+LIMIT 1;
+
 -- name: ConfirmObservation :exec
 UPDATE observation
 SET last_confirmed_at = GREATEST(last_confirmed_at, sqlc.arg(now)::timestamptz), last_producer_version = sqlc.narg(version)

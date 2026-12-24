@@ -88,8 +88,8 @@ this table for their filters.
 
 - A lifecycle move must write its `change`: use `SetLifecycle` of the writer, not the query of the same name.
 - Triage is not copied here. Search joins `triage`, and a missing row reads as `new`.
-- `last_seen` of a host moves with a recon, not with a verification. Services and addresses move with both. A
-  URL's does not move after its creation.
+- `last_seen` moves when a scanner got an answer, from any run, and never on a scope move. A URL's does not move
+  after its creation.
 - The asset endpoint returns the row as is: a new column appears in the API.
 
 `asset_tech` is a table rather than an array, because a version filter must bind to **its** technology.

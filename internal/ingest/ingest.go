@@ -3,6 +3,7 @@ package ingest
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/netip"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/JoshuaMart/recon/internal/canon"
 	"github.com/JoshuaMart/recon/internal/enrich"
@@ -186,7 +188,7 @@ func (g *ingester) host(ctx context.Context, h Host) error {
 	g.seen[name] = true
 
 	outcome, dnsState, observe := qualifyDNS(h, g.sum.Degraded)
-	host, err := g.hostAsset(ctx, name, h, observe)
+	host, err := g.hostAsset(ctx, name, h, observe && outcome == OK)
 	if err != nil {
 		return err
 	}
@@ -218,6 +220,15 @@ func (g *ingester) host(ctx context.Context, h Host) error {
 			cdn = &d.CDN[0]
 		}
 		tcpOutcome, tcpState := qualifyTCP(d)
+		if old, err := g.w.Q.LastData(ctx, sqlcgen.LastDataParams{AssetID: host.ID, Layer: "tcp"}); err == nil {
+			var o TCPData
+			if err := json.Unmarshal(old, &o); err != nil {
+				return err
+			}
+			d.carryPorts(o, tcpOutcome != Error, d.swept(g.in.Ports))
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
 		if err := g.observe(ctx, host.ID, "tcp", tcpOutcome, d); err != nil {
 			return err
 		}
@@ -228,7 +239,7 @@ func (g *ingester) host(ctx context.Context, h Host) error {
 	}
 	nw := g.in.GeoIP.First(ips)
 	if err := g.w.Q.SetDNSCurrent(ctx, sqlcgen.SetDNSCurrentParams{
-		AssetID: host.ID, DnsState: &dnsState, Ips: ips, Cname: dns.CNAME, Cdn: cdn,
+		AssetID: host.ID, DnsState: &dnsState, Ips: ips, Cname: dns.CNAME, Swept: tcp != nil, Cdn: cdn,
 		Asn: optInt32(nw.ASN), AsnOrg: optStr(nw.ASOrg), Country: optStr(nw.Country),
 	}); err != nil {
 		return err
@@ -250,12 +261,17 @@ func (g *ingester) host(ctx context.Context, h Host) error {
 	return g.services(ctx, host.ID, name, h, *tcp, ips, cdn)
 }
 
-func (g *ingester) hostAsset(ctx context.Context, name string, h Host, observe bool) (inventory.Written, error) {
+func (g *ingester) hostAsset(ctx context.Context, name string, h Host, sighting bool) (inventory.Written, error) {
 	if g.in.verify() {
 		// A target comes from the inventory, so the asset exists.
 		a, err := g.w.Q.GetAssetByKey(ctx, sqlcgen.GetAssetByKeyParams{ProgramID: g.in.Run.ProgramID, Kind: inventory.KindFQDN, Key: name})
 		if err != nil {
 			return inventory.Written{}, err
+		}
+		if sighting {
+			if err := g.w.Q.SeeAsset(ctx, sqlcgen.SeeAssetParams{AssetID: a.ID, Now: g.in.Now}); err != nil {
+				return inventory.Written{}, err
+			}
 		}
 		return inventory.Written{ID: a.ID, Scope: a.ScopeStatus}, nil
 	}
@@ -267,7 +283,7 @@ func (g *ingester) hostAsset(ctx context.Context, name string, h Host, observe b
 	slices.Sort(sources)
 	w, err := g.w.Upsert(ctx, inventory.Asset{
 		ProgramID: g.in.Run.ProgramID, Kind: inventory.KindFQDN, Key: name, Host: name, Wildcard: g.in.Run.WildcardID,
-		Source: "fastrecon", Lifecycle: lifecycleState, Sighting: observe,
+		Source: "fastrecon", Lifecycle: lifecycleState, Sighting: sighting,
 		Path: []map[string]any{{"step": "enumerated", "run": g.in.Run.ID, "wildcard": g.in.Apex, "sources": sources}},
 	})
 	if err == nil && w.New {
@@ -323,10 +339,7 @@ func (g *ingester) services(ctx context.Context, hostID uuid.UUID, name string, 
 	// open was refused says that a given port was, and only for a port it
 	// tried. A CDN address is swept on 80 and 443 alone.
 	clean := tcp.Filtered == 0 && tcp.Unknown == 0 && tcp.Refused == tcp.Scanned-tcp.Open
-	swept := g.in.Ports
-	if tcp.ScanLimited {
-		swept = []int{80, 443}
-	}
+	swept := tcp.swept(g.in.Ports)
 	for _, s := range known {
 		if s.Port == nil || slices.Contains(tcp.OpenPorts, int(*s.Port)) || !slices.Contains(swept, int(*s.Port)) {
 			continue
@@ -546,15 +559,15 @@ func (g *ingester) recordChange(ctx context.Context, id uuid.UUID, layer string,
 			return nil
 		}
 		for _, p := range cur.OpenPorts {
-			if !slices.Contains(old.OpenPorts, p) {
+			if !slices.Contains(old.OpenPorts, p) && !slices.Contains(old.UnseenPorts, p) {
 				g.sum.Changes++
 				if err := g.w.Change(ctx, id, "port_opened", layer, nil, map[string]any{"port": p}); err != nil {
 					return err
 				}
 			}
 		}
-		for _, p := range old.OpenPorts {
-			if !slices.Contains(cur.OpenPorts, p) {
+		for _, p := range append(old.OpenPorts, old.UnseenPorts...) {
+			if !slices.Contains(cur.OpenPorts, p) && !slices.Contains(cur.UnseenPorts, p) {
 				g.sum.Changes++
 				if err := g.w.Change(ctx, id, "port_closed", layer, map[string]any{"port": p}, nil); err != nil {
 					return err

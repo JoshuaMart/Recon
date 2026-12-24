@@ -51,7 +51,7 @@ The filters are described in the [search language](search.md). Cookie values are
 that change on every request (dates, request ids, cache status, nonces) are removed, so two renders of the
 same page compare equal.
 
-From the second render on, each technology added, removed or moved to another version is a
+From the second page seen on, each technology added, removed or moved to another version is a
 [change](notifications.md). Any other difference is one `render_changed`. Going from `1.24` to `1.24.0` is
 marked as a gain in precision, not an upgrade.
 
@@ -76,7 +76,8 @@ renders in flight, the current limit and the queue by priority.
 | the target did not answer the browser | one inconclusive result, never a step toward `inactive` | 6 h, doubled each time, up to 21 days |
 | the page came back without a screenshot | the rest is kept | same as above |
 | the page redirects elsewhere, to a login for instance | kept without a screenshot | 21 days |
-| the Fingerprinter was busy, down or faulty | none | still due |
+| the Fingerprinter was busy or down | none | still due |
+| the Fingerprinter failed on this page 3 times in a row | none: the target was not measured | same as above, and the others go on |
 
 ## Screenshots
 

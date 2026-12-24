@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -233,6 +234,83 @@ func TestUnreachableTargetIsRetriedAndCountsTowardUnobservable(t *testing.T) {
 	}
 	if svc.Lifecycle != "active" {
 		t.Errorf("a render failure moved the service to %s", svc.Lifecycle)
+	}
+}
+
+// A failed render says nothing of the page: the next one compares with the last
+// page seen.
+func TestAFailedRenderIsNotAChangeOfThePage(t *testing.T) {
+	r := renderSetup(t)
+	fail := true
+	r.scanner.result = func(string) (*fingerprint.Result, error) {
+		if fail {
+			return nil, fingerprint.ErrUnreachable
+		}
+		return page(t, "1.24", 240), nil
+	}
+	changes := func() int { return count(t, r, `SELECT count(*) FROM change WHERE kind = 'render_changed'`) }
+	step := func(failing bool) {
+		t.Helper()
+		fail = failing
+		r.drain(t)
+		r.clock.set(r.clock.now().Add(22 * 24 * time.Hour))
+	}
+	step(true)
+	step(false)
+	if n := changes(); n != 0 {
+		t.Errorf("a first page after a failure wrote %d render changes", n)
+	}
+	step(true)
+	step(false)
+	if n := changes(); n != 0 {
+		t.Errorf("the same page after a failure wrote %d render changes", n)
+	}
+	// A page that did move across a failure is still a change.
+	step(true)
+	r.scanner.result = func(string) (*fingerprint.Result, error) {
+		res := page(t, "1.24", 240)
+		res.Cookies = map[string]any{"other": "x"}
+		return res, nil
+	}
+	step(false)
+	if n := changes(); n != 2 {
+		t.Errorf("render changes = %d, want one per service", n)
+	}
+}
+
+// A page the renderer always fails on is put off after a few tries: first in
+// line, it would pause every other render, forever.
+func TestAPageTheRendererFailsOnDoesNotStopTheOthers(t *testing.T) {
+	ctx := context.Background()
+	r := renderSetup(t)
+	r.scanner.result = func(url string) (*fingerprint.Result, error) {
+		if url == "https://api.example.com/" {
+			return nil, errors.New("fingerprinter: 502 Bad Gateway")
+		}
+		return page(t, "1.24", 240), nil
+	}
+	r.disp.Max = 1
+	if _, err := r.st.Pool.Exec(ctx, `UPDATE asset_current SET next_render_at = $1, render_priority = 2 WHERE key = 'api.example.com:443/tcp'`, r.clock.now().Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	for range 10 {
+		if err := r.disp.Pass(ctx); err != nil {
+			t.Fatal(err)
+		}
+		for r.disp.Status().InFlight > 0 {
+			time.Sleep(5 * time.Millisecond)
+		}
+		r.clock.set(r.clock.now().Add(31 * time.Second))
+	}
+	bad := current(t, r.st, r.program.ID, "service", "api.example.com:443/tcp")
+	if good := current(t, r.st, r.program.ID, "service", "api.example.com:80/tcp"); good.LastRenderAt == nil {
+		t.Error("the other service was never rendered")
+	}
+	if bad.RenderFailures != 1 || bad.NextRenderAt.Before(r.clock.now().Add(5*time.Hour)) {
+		t.Errorf("the failing page: %d failures, next %v", bad.RenderFailures, bad.NextRenderAt)
+	}
+	if n := count(t, r, `SELECT count(*) FROM observation WHERE layer = 'fingerprint' AND outcome = 'error'`); n != 0 {
+		t.Error("a fault of the renderer was observed on the target")
 	}
 }
 

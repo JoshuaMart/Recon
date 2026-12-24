@@ -8,11 +8,13 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"slices"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/JoshuaMart/recon/internal/ingest"
+	"github.com/JoshuaMart/recon/internal/inventory"
 	"github.com/JoshuaMart/recon/internal/runs"
 	"github.com/JoshuaMart/recon/internal/scope"
 	"github.com/JoshuaMart/recon/internal/store/sqlcgen"
@@ -631,5 +633,108 @@ func TestStaleAssetsAreArchivedWithTheirChange(t *testing.T) {
 		WHERE a.key = 'db.example.com' AND c.kind = 'lifecycle_changed' AND c.after->>'lifecycle' = 'archived'`).Scan(&n)
 	if got := current(t, f.st, f.program.ID, "fqdn", "db.example.com"); got.Lifecycle != "archived" || n != 1 {
 		t.Errorf("%s with %d changes, want archived with one", got.Lifecycle, n)
+	}
+}
+
+// What a sweep says nothing of is not closed: ports are lost and found without
+// a change when everything times out, or behind a CDN swept on two ports.
+func TestPortsAnInconclusiveSweepMissesAreNotClosed(t *testing.T) {
+	ctx := context.Background()
+	w := &world{host: func(string) ingest.Host { return live() }}
+	f, c := verifyFixture(t, w)
+	since := time.Time{}
+	changes := func() string {
+		var out string
+		if err := f.st.Pool.QueryRow(ctx, `SELECT COALESCE(string_agg(c.kind || ' ' || (COALESCE(c.before, c.after)->>'port'), ', ' ORDER BY c.at, c.id), '')
+			FROM change c JOIN asset a ON a.id = c.asset_id
+			WHERE a.key = 'db.example.com' AND c.kind LIKE 'port_%' AND c.at > $1`, since).Scan(&out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	sweep := func(h func(*ingest.Host)) {
+		t.Helper()
+		w.mu.Lock()
+		w.host = func(string) ingest.Host { x := live(); h(&x); return x }
+		w.mu.Unlock()
+		if _, err := f.st.Pool.Exec(ctx, `UPDATE asset_current SET next_full_at = $1 WHERE key = 'db.example.com'`, c.now()); err != nil {
+			t.Fatal(err)
+		}
+		c.set(c.now().Add(time.Minute))
+		if err := f.sched.Pass(ctx); err != nil {
+			t.Fatal(err)
+		}
+		waitIdle(t, f)
+	}
+	up := func(*ingest.Host) {}
+	sweep(up)
+	since = c.now()
+	for range 2 {
+		sweep(func(h *ingest.Host) { h.Scan, h.Ports = &ingest.Scan{Scanned: 32, Filtered: 32}, nil })
+	}
+	sweep(func(h *ingest.Host) {
+		h.CDN = []ingest.CDN{{Name: "cloudflare", Type: "cdn", ScanLimited: true}}
+		h.Scan = &ingest.Scan{Scanned: 2, Refused: 2}
+		h.Ports = nil
+	})
+	sweep(up)
+	if got := changes(); got != "" {
+		t.Errorf("ports no sweep could see: %s", got)
+	}
+	// An answer elsewhere on the host makes a missing port a closed one.
+	sweep(func(h *ingest.Host) {
+		h.Scan = &ingest.Scan{Scanned: 32, Open: 1, Refused: 31}
+		h.Ports = h.Ports[:1]
+	})
+	sweep(func(h *ingest.Host) { h.Scan, h.Ports = &ingest.Scan{Scanned: 32, Filtered: 32}, nil })
+	sweep(up)
+	if got := changes(); got != "port_closed 8080, port_opened 8080" {
+		t.Errorf("a real closing then opening: %q", got)
+	}
+}
+
+// A resolve pass has no sweep, so it knows no CDN; and an answer is a sighting.
+func TestAResolvePassKeepsTheCDNAndSeesTheHost(t *testing.T) {
+	w := &world{host: func(string) ingest.Host {
+		h := live()
+		h.CDN = []ingest.CDN{{Name: "cloudflare", Type: "cdn"}}
+		return h
+	}}
+	f, c := verifyFixture(t, w)
+	for range 5 {
+		_, _, at := pass(t, f, c)
+		cur := current(t, f.st, f.program.ID, "fqdn", "db.example.com")
+		if !cur.LastSeen.After(at) {
+			t.Fatalf("%v: a host that answered at %s was last seen at %s", w.stages, at, cur.LastSeen)
+		}
+		if w.stages[len(w.stages)-1] == "resolve" && slices.Contains(w.stages, "full") && (cur.Cdn == nil || *cur.Cdn != "cloudflare") {
+			t.Fatalf("%v: the resolve erased the CDN", w.stages)
+		}
+	}
+	if !slices.Contains(w.stages, "full") || w.stages[len(w.stages)-1] != "resolve" {
+		t.Fatalf("stages = %v: the case needs a resolve after a full", w.stages)
+	}
+	seen := current(t, f.st, f.program.ID, "fqdn", "db.example.com").LastSeen
+	w.mu.Lock()
+	w.host = func(n string) ingest.Host { return ingest.Host{Host: n, Status: "dead", Reason: "nxdomain"} }
+	w.mu.Unlock()
+	pass(t, f, c)
+	if got := current(t, f.st, f.program.ID, "fqdn", "db.example.com").LastSeen; !got.Equal(seen) {
+		t.Errorf("a name that is gone was seen at %s", got)
+	}
+}
+
+// Moving in or out of scope is not a sighting.
+func TestAScopeMoveIsNotASighting(t *testing.T) {
+	ctx := context.Background()
+	f := setup(t, readFixture(t))
+	f.recon(t)
+	seen := current(t, f.st, f.program.ID, "fqdn", "api.example.com").LastSeen
+	wr := &inventory.Writer{Q: f.st.Q, ProgramID: f.program.ID, Now: seen.Add(48 * time.Hour), Classifier: scope.NewClassifier(nil)}
+	if _, err := wr.Declare(ctx, "api.example.com", "manual"); err != nil {
+		t.Fatal(err)
+	}
+	if got := current(t, f.st, f.program.ID, "fqdn", "api.example.com"); got.ScopeStatus != "unknown" || !got.LastSeen.Equal(seen) {
+		t.Errorf("%s, last seen %s, want unknown and %s", got.ScopeStatus, got.LastSeen, seen)
 	}
 }
