@@ -54,9 +54,6 @@ recon on it.
 | Get notified | `DISCORD_WEBHOOK_URL` or `WEBHOOK_URL` |
 | Keep known hosts fresh | `VERIFICATION_ENABLED=true`: probes every in-scope host of every active program |
 
-> [!WARNING]
-> Recon sends traffic to real targets. Only add programs you are allowed to test.
-
 ## How it works
 
 ```mermaid
