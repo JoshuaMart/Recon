@@ -34,8 +34,9 @@ type Deps struct {
 	Render  func() render.Status
 	// Verification says whether probe now can do anything.
 	Verification bool
-	// Settings is the config in effect without its secrets, for the settings page.
-	Settings any
+	// Settings is the config in effect without its secrets, and where it comes
+	// from, for the settings page.
+	Settings map[string]any
 	// UI serves the interface on every path the API does not own; nil serves none.
 	UI http.Handler
 	// Evaluate asks for a saved search evaluation soon; nil does nothing.

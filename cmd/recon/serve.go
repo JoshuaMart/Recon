@@ -43,7 +43,7 @@ type app struct {
 
 // serve wires the components, starts the loops, and answers the API until ctx
 // ends. The order of its steps is in docs/agents/architecture.md.
-func serve(ctx context.Context, log *slog.Logger, cfg config.Config, st *store.Store) error {
+func serve(ctx context.Context, log *slog.Logger, cfg config.Loaded, st *store.Store) error {
 	v, err := st.MigrateUp(ctx)
 	if err != nil {
 		return err
@@ -64,14 +64,14 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Config, st *store.S
 	defer geo.Close()
 
 	a := &app{
-		cfg: cfg, log: log, st: st,
+		cfg: cfg.Config, log: log, st: st,
 		evaluator: &notify.Evaluator{
 			Pool: st.Pool, Q: st.Q, Log: log, Now: time.Now, PublicURL: cfg.PublicURL,
 			Every: 15 * time.Minute, Settle: 10 * time.Second,
 		},
 		deps: api.Deps{
 			Log: log, DB: st, Store: st, Auth: auth, DefaultAutoScan: cfg.Discovery.AutoScan,
-			Verification: cfg.Verification.Enabled, Settings: cfg.Public(), UI: ui.Embedded(),
+			Verification: cfg.Verification.Enabled, Settings: cfg.Page(), UI: ui.Embedded(),
 		},
 	}
 	a.deps.Evaluate = a.evaluator.Kick

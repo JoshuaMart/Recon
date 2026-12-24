@@ -1,7 +1,14 @@
 import { plural } from './format.ts';
 
-/** The configuration in effect, as /api/settings gives it. */
+/** A configuration, as /api/settings gives it. */
 export type Config = Record<string, any>;
+
+/** The configuration in effect, what it would be with nothing set, and the last place that set each key. */
+export interface Values {
+	config: Config;
+	defaults: Config;
+	sources: Record<string, string>;
+}
 
 export type Kind = 'text' | 'mono' | 'duration' | 'secret' | 'flag' | 'ports' | 'origins' | 'share';
 
@@ -36,9 +43,9 @@ export const groups: Group[] = [
 		rows: [
 			{ key: 'scopes_extractor.url', label: 'ScopesExtractor', kind: 'mono' },
 			{ key: 'scopes_extractor.api_key', label: 'API key', kind: 'secret' },
-			{ key: 'scopes_extractor.interval', label: 'Every', kind: 'duration' },
-			{ key: 'scopes_extractor.timeout', label: 'Timeout', kind: 'duration' },
-			{ key: 'scopes_extractor.max_removed_ratio', label: 'Refused above', kind: 'text', hint: 'share of programs one pass may archive' }
+			{ key: 'scopes_extractor.interval', label: 'Sync every', kind: 'duration' },
+			{ key: 'scopes_extractor.timeout', label: 'Sync timeout', kind: 'duration' },
+			{ key: 'scopes_extractor.max_removed_ratio', label: 'Most programs archived per sync', kind: 'share', hint: 'a sync archiving more of the active ones is refused' }
 		]
 	},
 	{
@@ -48,7 +55,7 @@ export const groups: Group[] = [
 			{ key: 'discovery.ports', label: 'Ports', kind: 'ports' },
 			{ key: 'fastrecon.url', label: 'FastRecon', kind: 'mono' },
 			{ key: 'fastrecon.api_token', label: 'API token', kind: 'secret' },
-			{ key: 'fastrecon.slots', label: 'Runs in flight', kind: 'text' },
+			{ key: 'fastrecon.slots', label: 'Max runs at once', kind: 'text' },
 			{ key: 'fastrecon.timeout', label: 'Run timeout', kind: 'duration' }
 		]
 	},
@@ -60,10 +67,10 @@ export const groups: Group[] = [
 			{ key: 'runner.job_id', label: 'Job definition', kind: 'mono' },
 			{ key: 'runner.secret_key', label: 'Secret key', kind: 'secret' },
 			{ key: 'runner.callback_url', label: 'Callback', kind: 'mono', hint: 'where a job reaches Recon; the public URL when empty' },
-			{ key: 'runner.slots', label: 'Jobs at once', kind: 'text' },
+			{ key: 'runner.slots', label: 'Max jobs at once', kind: 'text' },
 			{ key: 'runner.grace', label: 'Report token past the deadline', kind: 'duration' },
 			{ key: 'runner.report_timeout', label: 'Report delivery wait', kind: 'duration' },
-			{ key: 'runner.endpoint', label: 'API', kind: 'mono' }
+			{ key: 'runner.endpoint', label: 'Scaleway API', kind: 'mono' }
 		]
 	},
 	{
@@ -75,20 +82,20 @@ export const groups: Group[] = [
 			{ key: 'verification.dormant', label: 'Dormant hosts every', kind: 'duration' },
 			{ key: 'verification.archive_after', label: 'Archived after', kind: 'duration' },
 			{ key: 'verification.batch', label: 'Hosts per run', kind: 'text' },
-			{ key: 'verification.dead_origins', label: 'Dead origins', kind: 'origins' }
+			{ key: 'verification.dead_origins', label: 'Dead origins', kind: 'origins', hint: 'the pages a CDN serves when the origin is gone' }
 		]
 	},
 	{
-		title: 'Renders',
+		title: 'Renders and screenshots',
 		rows: [
 			{ key: 'render.browsers', label: 'Chrome', kind: 'mono' },
-			{ key: 'render.concurrency', label: 'Most in flight', kind: 'text' },
-			{ key: 'render.periodic', label: 'Again after', kind: 'duration' },
-			{ key: 'render.retry', label: 'Retry after', kind: 'duration' },
-			{ key: 'render.timeout', label: 'Timeout', kind: 'duration' },
+			{ key: 'render.concurrency', label: 'Max renders at once', kind: 'text' },
+			{ key: 'render.periodic', label: 'Render again after', kind: 'duration', hint: 'when the last one succeeded' },
+			{ key: 'render.retry', label: 'Retry after', kind: 'duration', hint: 'when the target did not answer' },
+			{ key: 'render.timeout', label: 'Render timeout', kind: 'duration' },
 			{ key: 'render.page_timeout', label: 'Page timeout', kind: 'duration' },
 			{ key: 'render.user_agent', label: 'User agent', kind: 'mono', hint: 'what targets see of a render' },
-			{ key: 'screenshots.dir', label: 'Screenshots', kind: 'mono' },
+			{ key: 'screenshots.dir', label: 'Screenshots folder', kind: 'mono' },
 			{ key: 'screenshots.keep', label: 'Kept per asset', kind: 'text' },
 			{ key: 'screenshots.quality', label: 'JPEG quality', kind: 'text' },
 			{ key: 'screenshots.disk_threshold', label: 'Disk alert past', kind: 'share', hint: 'of the filesystem in use' }
@@ -152,3 +159,75 @@ export function goDuration(v: string): string {
 	if (s >= 60 && s % 60 === 0) return unit(s / 60, 'minute');
 	return unit(s, 'second');
 }
+
+/** The same as it is written in the configuration: "504h", which "21 days" is not. */
+export const shortDuration = (v: string) => v.replace(/m0s$/, 'm').replace(/h0m$/, 'h');
+
+/** The environment variable that sets a key. */
+export const variable = (key: string) => 'RECON_' + key.toUpperCase().replaceAll('.', '__');
+
+/** Whether no variable can set a key: one holds a list of texts at most. */
+export const fileOnly = (v: Values, key: string) =>
+	[get(v.defaults, key), get(v.config, key)].some((l) => Array.isArray(l) && l.some((x) => typeof x !== 'string'));
+
+export const isChanged = (v: Values, key: string) =>
+	JSON.stringify(get(v.config, key)) !== JSON.stringify(get(v.defaults, key));
+
+export interface Origin {
+	name: string;
+	server?: string;
+	title?: string;
+	statuses?: number[];
+}
+
+/** What tells a dead origin from a live one. */
+export const signature = (o: Origin) =>
+	[o.server && `server ${o.server}`, o.title && `title ${o.title}`, o.statuses?.length && o.statuses.join(', ')].filter(Boolean).join(' · ');
+
+const isEmpty = (v: unknown) => v === '' || v === null || v === undefined || (Array.isArray(v) && !v.length);
+
+/** A value as text. */
+export function show(kind: Kind, v: any): string {
+	if (kind === 'secret') return v?.set ? 'set' : 'not set';
+	if (kind === 'flag') return v ? 'on' : 'off';
+	if (isEmpty(v)) return 'not set';
+	if (kind === 'share') return `${Math.round(Number(v) * 1000) / 10}%`;
+	if (kind === 'duration') return goDuration(String(v));
+	if (kind === 'ports') return `${v.length} ${plural(v.length, 'port')}`;
+	if (kind === 'origins') return v.map((o: Origin) => `${o.name} (${signature(o)})`).join(', ');
+	if (Array.isArray(v) && v.every((x) => typeof x !== 'object')) return v.join(', ');
+	return typeof v === 'object' ? JSON.stringify(v) : String(v);
+}
+
+/** What to write for a value that show words otherwise, or nothing. */
+export function written(kind: Kind, v: any): string {
+	if (isEmpty(v)) return '';
+	return kind === 'duration' ? shortDuration(String(v)) : kind === 'share' ? String(v) : '';
+}
+
+/** What a changed setting was by default, nothing when it was not set. Two lists of ports are told apart by what moved. */
+export function showDefault(v: Values, { key, kind }: Setting): string {
+	const now = get(v.config, key), before = get(v.defaults, key);
+	if (isEmpty(before)) return '';
+	if (kind !== 'ports') return show(kind, before);
+	const added = now.filter((p: number) => !before.includes(p)), removed = before.filter((p: number) => !now.includes(p));
+	// A list that was replaced shares little with the default: past a few, their number says enough.
+	const moved = (verb: string, ports: number[]) => ports.length && `${ports.length > 8 ? ports.length : ports.join(' ')} ${verb}`;
+	return [show(kind, before), moved('added', added), moved('removed', removed)].filter(Boolean).join(', ');
+}
+
+/** The settings that hold every word of a text, in their names, their hint, their value or their group. */
+export function find(all: Group[], v: Values, text: string, changedOnly = false): Group[] {
+	const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+	return all.flatMap((g) => {
+		const rows = g.rows.filter((r) => {
+			if (changedOnly && !isChanged(v, r.key)) return false;
+			const held = [g.title, r.label, r.key, variable(r.key), r.hint, show(r.kind, get(v.config, r.key))].join(' ').toLowerCase();
+			return words.every((w) => held.includes(w));
+		});
+		return rows.length ? [{ ...g, rows }] : [];
+	});
+}
+
+/** A key or an address in pieces a line may end after, rather than in the middle of a word or of a version. */
+export const pieces = (s: string) => s.split(/(?<=[._/])(?![._/\d])/);

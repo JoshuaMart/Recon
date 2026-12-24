@@ -253,7 +253,7 @@ func TestActivityListsRunsAndProblems(t *testing.T) {
 
 func TestSettingsAndNotifications(t *testing.T) {
 	c := newClientWith(t, func(d *Deps) {
-		d.Settings, d.Channels = map[string]any{"public_url": "http://recon.test"}, []string{"discord"}
+		d.Settings, d.Channels = map[string]any{"config": map[string]any{"public_url": "http://recon.test"}}, []string{"discord"}
 	})
 	asset := c.asset(c.program("Acme", "a.acme.com"), "fqdn", "a.acme.com")
 	for _, key := range []string{"a.jpg", "b.jpg"} {

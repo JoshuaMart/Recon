@@ -3,10 +3,9 @@
 	import { page } from '$app/state';
 	import { onMount } from 'svelte';
 	import { api, message } from '#lib/api.ts';
-	import { allGroups } from '#lib/config.ts';
 	import type { Health, Settings } from '#lib/types.ts';
 	import ResponsiveNav from '#lib/components/ResponsiveNav.svelte';
-	import ConfigGroup from './ConfigGroup.svelte';
+	import Configuration from './Configuration.svelte';
 	import HealthTiles from './HealthTiles.svelte';
 	import Notifications from './Notifications.svelte';
 	import SavedSearches from './SavedSearches.svelte';
@@ -16,17 +15,6 @@
 	let loadError = $state('');
 	let loggingOut = $state(false);
 	let logoutError = $state('');
-
-	// Read at a glance where there is room, folded where it would be a long scroll.
-	const wide = matchMedia('(min-width: 981px)').matches;
-	let opened = $state<Record<string, boolean>>({});
-	const configGroups = $derived(settings ? allGroups(settings.config) : []);
-	const allOpen = $derived(configGroups.every((g) => opened[g.title] ?? wide));
-
-	function toggleAll() {
-		const to = !allOpen;
-		for (const g of configGroups) opened[g.title] = to;
-	}
 
 	const sections = [
 		{ id: 'overview', label: 'Overview', icon: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z' },
@@ -45,11 +33,17 @@
 		}
 	}
 
+	async function loadSettings() {
+		loadError = '';
+		try {
+			settings = await api.get<Settings>('/api/settings');
+		} catch (e) {
+			loadError = message(e);
+		}
+	}
+
 	onMount(() => {
-		api.get<Settings>('/api/settings').then(
-			(s) => (settings = s),
-			(e) => (loadError = message(e))
-		);
+		loadSettings();
 		loadHealth();
 		const t = setInterval(loadHealth, 30_000);
 		return () => clearInterval(t);
@@ -91,22 +85,18 @@
 		</ResponsiveNav>
 		{#if logoutError}<p class="error small" role="alert">{logoutError}</p>{/if}
 	</div>
-	<div class="content">
+	<div class="content" class:full={current.id === 'config'}>
 		<div class="heading">
 			<h2>{current.label}</h2>
 			{#if current.id === 'overview' && health?.version}
 				<span class="small muted mono">Version {health.version}</span>
-			{:else if current.id === 'config'}
-				<span class="tools">
-					<span class="badge">Read only</span>
-					{#if settings}
-						<button class="btn btn-sm" type="button" onclick={toggleAll}>{allOpen ? 'Collapse all' : 'Expand all'}</button>
-					{/if}
-				</span>
 			{/if}
 		</div>
 		{#if loadError && (current.id === 'overview' || current.id === 'config')}
-			<p class="error" role="alert">{loadError}</p>
+			<div class="error failed" role="alert">
+				<span>Could not load the configuration: {loadError}</span>
+				<button class="btn btn-sm" type="button" onclick={loadSettings}>Retry</button>
+			</div>
 		{/if}
 		{#if current.id === 'overview'}
 			<HealthTiles {health} {settings} />
@@ -119,16 +109,19 @@
 			<Notifications />
 		</div>
 		<div hidden={current.id !== 'config'}>
-			<p class="hint muted">
-				Edit <code class="mono">config.yml</code> or a <code class="mono">RECON_*</code>
-				environment variable, then restart Recon to apply changes.
-			</p>
+			<div class="how muted">
+				<p>Read only: Recon takes its configuration once, when it starts. To change a setting:</p>
+				<ul>
+					<li>
+						<strong>With Docker</strong>, edit <code class="mono">.env</code>, or add the variable to the
+						<code class="mono">recon</code> service if <code class="mono">.env</code> has no name for it. Then run
+						<code class="mono">make up</code>, or <code class="mono">make prod-up</code> in production: a restart alone does not read it again.
+					</li>
+					<li><strong>With a configuration file</strong>, edit it, then restart Recon. A variable wins over the file.</li>
+				</ul>
+			</div>
 			{#if settings}
-				<div class="groups">
-					{#each configGroups as group (group.title)}
-						<ConfigGroup {group} config={settings.config} bind:open={() => opened[group.title] ?? wide, (v) => (opened[group.title] = v)} />
-					{/each}
-				</div>
+				<Configuration {settings} />
 			{:else if !loadError}
 				<p class="muted" role="status">Loading configuration…</p>
 			{/if}
@@ -138,10 +131,10 @@
 
 <style>
 	.page {
-		max-width: 1152px;
+		max-width: 1600px;
 		display: grid;
 		grid-template-columns: 220px minmax(0, 1fr);
-		gap: clamp(32px, 6vw, 88px);
+		gap: clamp(32px, 4vw, 64px);
 		align-items: start;
 		padding-top: clamp(36px, 6vh, 68px);
 	}
@@ -149,6 +142,9 @@
 		position: sticky;
 		top: 24px;
 	}
+	/* A name and its value or its button would be too far apart. The configuration has more to say in a row. */
+	.content { max-width: 844px; }
+	.content.full { max-width: none; }
 	h1, h2 {
 		display: flex;
 		align-items: center;
@@ -202,6 +198,7 @@
 		background: var(--accent-soft);
 	}
 	.heading {
+		position: relative;
 		min-height: 36px;
 		display: flex;
 		align-items: center;
@@ -211,20 +208,26 @@
 		margin-bottom: 20px;
 	}
 	h2 { font-size: 26px; }
-	.tools {
+	.failed {
 		display: flex;
 		align-items: center;
-		gap: 10px;
-	}
-	.hint {
-		font-size: 13px;
-		margin: -6px 0 20px;
-	}
-	.groups {
-		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr));
-		align-items: start;
+		justify-content: space-between;
 		gap: 12px;
+		margin-bottom: 20px;
+	}
+	.how {
+		font-size: 14px;
+		margin: -6px 0 24px;
+	}
+	.how p { margin: 0; }
+	.how ul {
+		margin: 6px 0 0;
+		padding-left: 18px;
+	}
+	.how code { white-space: nowrap; }
+	.how strong {
+		color: var(--text-body);
+		font-weight: 500;
 	}
 	@media (max-width: 980px) {
 		.page {
@@ -249,7 +252,15 @@
 			margin-bottom: 14px;
 			height: 44px;
 		}
-		.heading h2 { display: none; }
+		/* The menu shows it already. */
+		.heading h2 {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			min-height: 0;
+			overflow: hidden;
+			clip: rect(0 0 0 0);
+		}
 		.heading > .mono {
 			max-width: 40vw;
 			overflow: hidden;

@@ -42,10 +42,20 @@ flowchart LR
 | Overview | Service status, queue size, screenshot storage and the running version |
 | Saved searches | Rename or delete a search, or switch its alerts on or off |
 | Notifications | Recent messages and their delivery status |
-| Configuration | Read-only values grouped by topic, open on a wide screen and folded on a small one |
+| Configuration | Read-only values grouped by topic, open on a wide screen and folded on a small one. What was set and its default, and the names Recon ignored |
 
 Bookmark a section to return to it directly after signing in. If saved searches fail to load, choose
-**Retry**. Notifications refresh every 30 seconds and keep the last list visible if a refresh fails.
+**Retry**, as for the configuration. Notifications refresh every 30 seconds and keep the last list visible if a
+refresh fails.
+
+In Configuration:
+
+- **Find a setting** looks in the names, the explanations and the values. **Changed** keeps what differs from the
+  defaults.
+- **Variables** and **File keys** switch between the two ways to write a name. A setting marked "in the file only"
+  has no variable.
+- A duration or a share is followed by what to write for it: 21 days is `504h`.
+- A name that is no setting is listed at the top, most often a misspelled one.
 
 ## Search
 
@@ -129,8 +139,8 @@ opens what is happening now, refreshed every five seconds:
 
 ## What it does not do
 
-- It does not edit the configuration: Settings shows the values in effect, and only whether a secret is
-  set. See [Configuration and operations](operations.md).
+- It does not edit the configuration: Settings shows the values in effect and how to change them, and only
+  whether a secret is set. See [Configuration and operations](operations.md).
 - It deletes nothing but saved searches ([P2](principles.md#p2-nothing-is-deleted)). Rules are closed,
   programs archived.
 - It does not touch synced rules: a local exclusion narrows them.

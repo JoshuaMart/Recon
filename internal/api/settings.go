@@ -1,6 +1,9 @@
 package api
 
-import "net/http"
+import (
+	"maps"
+	"net/http"
+)
 
 // settings is the config in effect, which the caller hands over without its
 // secrets, and the space screenshots take.
@@ -10,10 +13,9 @@ func (s *server) settings(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"config":      s.Settings,
-		"screenshots": map[string]any{"count": st.Count, "bytes": st.Bytes},
-	})
+	out := map[string]any{"screenshots": map[string]any{"count": st.Count, "bytes": st.Bytes}}
+	maps.Copy(out, s.Settings)
+	writeJSON(w, http.StatusOK, out)
 }
 
 // listNotifications answers the last notifications and the channels set.
