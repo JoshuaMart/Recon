@@ -1,16 +1,22 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { api } from '#lib/api.ts';
+	import { api, message } from '#lib/api.ts';
 	import { ago, dateTime, plural } from '#lib/format.ts';
 	import type { Notification } from '#lib/types.ts';
 
-	let notifications = $state<Notification[]>([]);
+	let notifications = $state<Notification[] | null>(null);
 	let channels = $state<string[]>([]);
+	let error = $state('');
 
 	async function load() {
-		const r = await api.get<{ notifications: Notification[]; channels: string[] }>('/api/notifications');
-		notifications = r.notifications;
-		channels = r.channels;
+		try {
+			const r = await api.get<{ notifications: Notification[]; channels: string[] }>('/api/notifications');
+			notifications = r.notifications;
+			channels = r.channels;
+			error = '';
+		} catch (e) {
+			error = message(e);
+		}
 	}
 
 	onMount(() => {
@@ -38,13 +44,15 @@
 </script>
 
 <section class="panel" aria-label="Notifications">
-	<div class="panel-head">
-		<h2>Notifications</h2>
+	{#if error}<p class="error small" role="alert">{error} Retrying automatically.</p>{/if}
+	{#if notifications}
 		<span class="muted small">
-			{channels.length ? 'Sent to ' + channels.join(' and ') : 'No channel set: kept here only'}
+			{channels.length ? 'Sent to ' + channels.join(' and ') : 'No channel configured. Messages appear here only.'}
 		</span>
-	</div>
-	{#if notifications.length}
+	{:else if !error}
+		<span class="muted small" role="status">Loading notifications…</span>
+	{/if}
+	{#if notifications?.length}
 		<ul class="notes">
 			{#each notifications as n (n.id)}
 				{@const [text, tone] = outcome(n)}
@@ -62,26 +70,12 @@
 				</li>
 			{/each}
 		</ul>
-	{:else}
-		<p class="muted small">None yet. A recon that ends, an alerting saved search with new matches or a component failing for a while sends one.</p>
+	{:else if notifications && !error}
+		<p class="muted small">No notifications yet.</p>
 	{/if}
 </section>
 
 <style>
-	.panel-head {
-		display: flex;
-		justify-content: space-between;
-		align-items: baseline;
-		gap: 12px;
-		flex-wrap: wrap;
-	}
-	.panel-head h2 {
-		font-size: 11px;
-		font-weight: 600;
-		letter-spacing: 0.05em;
-		text-transform: uppercase;
-		color: var(--faint);
-	}
 	.notes {
 		list-style: none;
 		margin: 0;
@@ -109,6 +103,7 @@
 		color: oklch(0.8 0.1 25);
 	}
 	.what {
+		overflow-wrap: anywhere;
 		flex: 1 1 280px;
 		min-width: 0;
 		display: flex;
@@ -120,5 +115,16 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
+	}
+	@media (max-width: 620px) {
+		.notes li {
+			flex-wrap: wrap;
+			gap: 8px;
+		}
+		.notes time { flex: 1; }
+		.what {
+			order: -1;
+			flex-basis: 100%;
+		}
 	}
 </style>

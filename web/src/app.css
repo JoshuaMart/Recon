@@ -18,6 +18,7 @@
 	--accent: oklch(0.72 0.15 162);
 	--accent-hover: oklch(0.77 0.14 162);
 	--accent-text: oklch(0.8 0.12 162);
+	--accent-soft: oklch(0.72 0.15 162 / 0.12);
 	--info: oklch(0.72 0.13 250);
 	--info-text: oklch(0.8 0.1 250);
 	--info-bg: oklch(0.3 0.06 250);

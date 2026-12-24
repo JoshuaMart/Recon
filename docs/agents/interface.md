@@ -84,8 +84,10 @@ The adapter and the rest of the SvelteKit configuration are in `vite.config.ts`:
 - Call the API through `api`. On a `401` it goes to the sign-in page and **returns a promise that never
   settles**, so no screen shows an error on its way out. Do not wait on it to release something global.
 - `/api/health` is the exception, read with `fetch`: it is public, and its `503` still has a body.
-- What the user would want to bookmark is in the address: Search and Changes read their query from the URL
-  and change it with `nav`. The filters of Programs, Wildcards and Runs are plain state, lost when leaving.
+- Search and Changes read their query from the URL and change it with `nav`. Settings reads `section`
+  from the URL and falls back to Overview for a missing or unknown value. Its links keep the page mounted
+  so changing sections preserves an unfinished rename and the notification refresh timer. A failed
+  refresh keeps the last list visible. The filters of Programs, Wildcards and Runs reset when leaving.
 - A read that a newer one may overtake takes a `ticket` and drops its answer when it is no longer the last
   (Search, Changes, and the pages with an ID in their address, which stay mounted from one ID to another).
 - After a write, load again rather than patching the local copy. The triage panel is the exception, its answer
@@ -95,7 +97,8 @@ The adapter and the rest of the SvelteKit configuration are in `vite.config.ts`:
 - `More` loads the next page as the bottom nears. **After a failure it waits for a click**: asking again at once
   would loop on an API that is down. So `onmore` must reject, not swallow the error.
 - Data from a target is text. There is no `{@html}`, and there must be none.
-- One dark theme. A color is always paired with a word. Labels exist for screen readers (`sr-only`).
+- One dark theme. Both navigation bars use `aria-current` and `--accent-soft` for the current page.
+  A color is always paired with a word. Labels exist for screen readers (`sr-only`).
 
 ## Lists kept in step by hand
 

@@ -16,8 +16,13 @@
 		[o.server && `server ${o.server}`, o.title && `title ${o.title}`, o.statuses?.length && o.statuses.join(', ')].filter(Boolean).join(' · ');
 </script>
 
-<section class="panel" aria-label={group.title}>
-	<h2>{group.title}</h2>
+<details class="group">
+	<summary class="title">
+		<span>{group.title}</span>
+		<svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+			<path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+		</svg>
+	</summary>
 	<dl>
 		{#each group.rows as r (r.key)}
 			{@const v = get(config, r.key)}
@@ -61,11 +66,30 @@
 			</div>
 		{/each}
 	</dl>
-</section>
+</details>
 
 <style>
+	.group {
+		border-radius: 10px;
+		box-shadow: var(--ring);
+		background: var(--surface);
+	}
+	.title {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		font-weight: 550;
+		padding: 16px 18px;
+		border-radius: inherit;
+		list-style: none;
+	}
+	.title::-webkit-details-marker { display: none; }
+	.title:hover { background: var(--control); }
+	.title svg { color: var(--muted); }
+	.group[open] .title svg { transform: rotate(180deg); }
 	dl {
-		margin: 0;
+		margin: 0 18px;
+		padding-bottom: 8px;
 		display: flex;
 		flex-direction: column;
 	}
@@ -76,13 +100,10 @@
 		padding: 9px 0;
 		border-top: 1px solid var(--line-soft);
 	}
-	.row:first-child {
-		border-top: 0;
-		padding-top: 0;
-	}
 	dt {
 		display: flex;
 		flex-direction: column;
+		overflow-wrap: anywhere;
 		gap: 1px;
 		font-size: 13px;
 		color: var(--text-body);
@@ -92,9 +113,7 @@
 		font-family: var(--mono);
 		font-size: 11px;
 		color: var(--faint);
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+		overflow-wrap: anywhere;
 	}
 	dd {
 		margin: 0;

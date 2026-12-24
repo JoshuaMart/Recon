@@ -81,7 +81,7 @@
 					onclick={() => (open = !open)}
 				>
 					<span class="dot" aria-hidden="true"></span>
-					{summary}{#if queued !== null}<span class="num"> · render queue {queued}</span>{/if}
+					<span>{summary}{#if queued !== null}<span class="num"> · render queue {queued}</span>{/if}</span>
 				</button>
 				{#if open}<Activity onclose={() => (open = false)} />{/if}
 			</div>
@@ -111,8 +111,9 @@
 		gap: 10px;
 		text-decoration: none;
 		color: var(--text-strong);
-		font-weight: 600;
-		font-size: 15px;
+		font-weight: 650;
+		font-size: 17px;
+		letter-spacing: -.035em;
 	}
 	nav {
 		display: flex;
@@ -141,11 +142,12 @@
 		color: var(--info-text);
 	}
 	.nav[aria-current='page'] {
-		color: var(--text-strong);
-		background: oklch(0.22 0.007 260);
+		color: var(--accent-text);
+		background: var(--accent-soft);
 	}
 	.status {
 		position: relative;
+		margin-left: auto;
 	}
 	.health {
 		display: inline-flex;
@@ -168,10 +170,39 @@
 	.health.degraded .dot {
 		color: var(--bad);
 	}
-	@media (max-width: 720px) {
+	@media (max-width: 980px) {
 		.bar {
 			padding: 8px 16px;
 			gap: 8px 16px;
+		}
+		.status {
+			max-width: calc(100% - 104px);
+		}
+		.health {
+			text-align: right;
+			text-wrap: balance;
+		}
+		nav {
+			order: 1;
+			flex-basis: 100%;
+			display: grid;
+			grid-template-columns: repeat(6, auto);
+		}
+		.nav {
+			justify-content: center;
+			padding: 0 4px;
+		}
+	}
+	@media (max-width: 600px) {
+		nav {
+			grid-template-columns: 1fr auto 1fr;
+		}
+		.nav {
+			font-size: 12px;
+			height: 34px;
+		}
+		.health {
+			font-size: 11px;
 		}
 	}
 	@media (hover: hover) {

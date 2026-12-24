@@ -4,8 +4,8 @@ description: The screens of the console, what each one is for, and how triage wo
 
 # Interface
 
-The console is served by Recon itself, at its public URL. You sign in once with the API key, and the session
-lasts 30 days. Changing the key ends every session.
+Recon serves the console at its public URL. Sign in with the API key. The eye button shows the key
+until you hide it or submit the form. A session lasts 30 days. Changing the key ends every session.
 
 ```mermaid
 flowchart LR
@@ -31,6 +31,18 @@ flowchart LR
 | **Wildcards** | What have I not scanned in a while? | scan one, scan the N oldest, turn the certificate feed off for one |
 | **Runs** | What did the last scans bring? | read the last 100 runs by kind, their errors, what each source returned |
 | **Settings** | What is in effect, and is everything up? | rename, delete or alert on a saved search, read the last notifications, sign out |
+
+## Settings
+
+| Section | What you find there |
+|---|---|
+| Overview | Service status, queue size, screenshot storage and the running version |
+| Saved searches | Rename or delete a search, or switch its alerts on or off |
+| Notifications | Recent messages and their delivery status |
+| Configuration | Read-only values grouped by topic. Expand a group to see its settings |
+
+Bookmark a section to return to it directly after signing in. If saved searches fail to load, choose
+**Retry**. Notifications refresh every 30 seconds and keep the last list visible if a refresh fails.
 
 ## Search
 
