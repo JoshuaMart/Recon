@@ -99,5 +99,14 @@ sequenceDiagram
 
 ## Tests
 
-`cmd/recon` has no test: the wiring is only checked by starting the stack. Each brick's integration tests
-(`-tags integration`) start their own PostgreSQL through `internal/store/storetest`.
+| Guarded | By |
+|---|---|
+| the commands, `version` and `healthcheck` without a configuration | `cmd/recon/main_test.go` |
+| `serve` migrates, settles the runs left before, answers, and stops cleanly on its context | `TestServeStartsAndStops` |
+| the sync, the renderer, the certificate feed and the channels reach the API once configured, without their secrets | `TestServeWiresWhatIsConfigured`, on local fakes |
+
+Each brick's integration tests (`-tags integration`) start their own PostgreSQL through
+`internal/store/storetest`.
+
+Not covered: the Scaleway runner and the health checks as `serve` wires them, the daily partitions, a request in
+flight when the signal comes.

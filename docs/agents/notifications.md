@@ -114,12 +114,15 @@ needs the same care with its own markup.
 
 ## Tests
 
-- `notify_integration_test.go`: joining and leaving a window, the cap, entering, leaving and coming back,
-  the silent first pass, the search past the cap, one announcement and one recovery, retries per channel,
-  a message being retried left closed, an alert edited during a pass, a component no longer checked,
-  the token kept out of errors, an answer PostgreSQL cannot store.
-- `internal/runs`: the message of a recon that ends, fails or is interrupted, and of a certificate name
-  going live.
-- `channels_test.go`: Discord's length limit, redirects.
-- No test: an alert turned off and on, `Loop` and its settling delay, the
-  sync check on a real pass, disk and HTTP checks, giving up after the last attempt, the generic webhook and its header.
+| Guarded | By |
+|---|---|
+| joining and leaving a window, the cap, a message on its way or being retried left closed | `outbox_integration_test.go` |
+| entering, leaving and coming back, the silent first pass, an alert turned off and on, renamed, or edited during a pass, a search that fails or is past the cap, the settling delay | `evaluate_integration_test.go` |
+| the backoff and giving up, a burst, retries per channel, no channel, the token kept out of errors, an answer PostgreSQL cannot store | `sender_integration_test.go` |
+| one announcement and one recovery across restarts, a component no longer checked, the sync check | `health_integration_test.go` |
+| Discord's block, mentions and length, the webhook's body and header, redirects | `channels_test.go` |
+| the HTTP and disk checks | `checks_test.go` |
+| titles, text, labels, links | `notify_test.go` |
+| the message of a recon that ends, fails or is interrupted, and of a certificate name going live | `internal/runs` |
+
+No test: the timers of the three loops.

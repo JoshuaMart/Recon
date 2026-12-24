@@ -119,8 +119,10 @@ not check for `archived`: declaring an archived host again probes it once, and i
 
 | Guarded | By |
 |---|---|
-| transitions, the 24 hour floor, observers, a recon counting nothing | `lifecycle_test.go` |
-| curves, promotion, jitter, no date left in the past | `schedule_test.go` |
-| death by ports and by `nxdomain`, services following, unreached hosts, unswept ports, wildcard answers, a dead origin, a report after a pause, archiving with its change | `internal/runs/verification_integration_test.go` |
+| transitions, three failures and a day, observers, a recon that only resets | `lifecycle_test.go` |
+| curves, promotion, dormant states, `Retry`, jitter, no date left in the past | `schedule_test.go` |
+| what a recon may move, the end of a candidate's curve, a tier that starts over, who gets dates, `Recheck` | `internal/inventory/settle_integration_test.go` |
+| death by ports and by `nxdomain`, services following and coming back, filtered hosts, wildcard answers, a dead origin, archiving with its change | `internal/runs/verification_lifecycle_integration_test.go` |
+| unreached hosts, a paused program, failed runs that back off, a report after a pause | `internal/runs/verification_schedule_integration_test.go` |
 
-No test covers `Retry` alone.
+Not tested: a render and a report settling one service at once.

@@ -1,6 +1,9 @@
 package canon
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestFQDN(t *testing.T) {
 	for in, want := range map[string]string{
@@ -21,6 +24,17 @@ func TestFQDN(t *testing.T) {
 	for _, in := range []string{"", "localhost", "1.2.3.4", "[2606:4700::1]", "-a.example", "a..example", "a b.example", "*.example.com", "192.168.1.1-192.168.1.50", "1.2.3"} {
 		if got, err := FQDN(in); err == nil {
 			t.Errorf("FQDN(%q) = %q, want an error", in, got)
+		}
+	}
+	// The limits of the DNS: past them no resolver answers.
+	label := strings.Repeat("a", 63)
+	long := strings.Repeat(label+".", 3)
+	for in, ok := range map[string]bool{
+		label + ".example": true, "a" + label + ".example": false,
+		long + strings.Repeat("a", 61): true, long + strings.Repeat("a", 62): false, // 253 and 254 characters
+	} {
+		if _, err := FQDN(in); (err == nil) != ok {
+			t.Errorf("FQDN of %d characters: %v, want accepted %v", len(in), err, ok)
 		}
 	}
 }
@@ -61,6 +75,7 @@ func TestURL(t *testing.T) {
 	for in, want := range map[string]string{
 		"HTTPS://Target.com:443/App/":           "https://target.com/App",
 		"http://target.com:80":                  "http://target.com/",
+		"http://target.com:443/":                "http://target.com:443/", // the other scheme's default is not its own
 		"https://target.com:8443/a//b/./c/../d": "https://target.com:8443/a/b/d",
 		"https://target.com/a?x=1#frag":         "https://target.com/a",
 		"https://target.com/%7euser/%2f/%2Fx":   "https://target.com/~user/%2F/%2Fx",
@@ -72,7 +87,7 @@ func TestURL(t *testing.T) {
 			t.Errorf("URL(%q) = %q, %v; want %q", in, got, err, want)
 		}
 	}
-	for _, in := range []string{"ftp://target.com/", "target.com/app", "https://user:pw@target.com/", "https://target.com:99999/", "https://target.com/%zz", "https://[fe80::1%25eth0]/"} {
+	for _, in := range []string{"ftp://target.com/", "target.com/app", "https://user:pw@target.com/", "https://target.com:99999/", "https://target.com:0/", "https://target.com/%zz", "https://[fe80::1%25eth0]/"} {
 		if got, err := URL(in); err == nil {
 			t.Errorf("URL(%q) = %q, want an error", in, got)
 		}

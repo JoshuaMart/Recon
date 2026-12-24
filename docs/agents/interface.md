@@ -99,6 +99,9 @@ The adapter and the rest of the SvelteKit configuration are in `vite.config.ts`:
 
 ## Lists kept in step by hand
 
+`server.test.ts` reads both sides and fails when one of the lists below misses an entry. `types.ts` has no such
+guard.
+
 | In `web/` | Must follow |
 |---|---|
 | `quote` in `query.ts` | `Quote` in `internal/search/ast.go`: a term is matched as text to know whether a facet is active |
@@ -123,7 +126,8 @@ Build a term with `quote`, never by hand: a tag or a name with a space becomes t
 
 `make ui-check` checks types and runs `src/lib/*.test.ts` with `node --test`, so with no dependency: how a
 query is cut, edited and corrected, that `quote` prints like the Go one, how a change reads, the settings no
-group names, Go durations and the address of a search. A module tested there cannot import `api.ts`, which needs
+group names, Go durations, ages and sizes, the address of a search, and that the lists copied from the server
+follow it. A module tested there cannot import `api.ts`, which needs
 SvelteKit. The screens have no test. `internal/ui/ui_test.go` guards the fallback,
-the cache headers, the missing chunk, the hash of the boot script and the missing build, on a made up page
-and not on the real build.
+the cache headers, the missing chunk, the policy with the hash of the boot script and the missing build, on a
+made up page and not on the real build.

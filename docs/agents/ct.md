@@ -120,8 +120,10 @@ earlier life of the name must not be announced.
 |---|---|
 | `internal/ct/match_test.go` | label walk, wildcard names, message format |
 | `internal/ct/stream_test.go` | a silent feed is given up |
-| `internal/ct/guard_test.go` | failed write retried, cache expiry and bound, overflow counted per name |
-| `internal/runs/ct_integration_test.go` | entry, ceiling, coverage, the lane with verification off up to the notification, an unreached host kept, known names, a rule and a pause between two reloads, the switch per wildcard |
+| `internal/ct/guard_test.go` | failed write retried, cache expiry and bound, overflow and coverage counted per name |
+| `internal/ct/feed_integration_test.go` | what a name becomes: entry, exclusion, ceiling, revival, a living name left alone, a rule and a pause between two reloads, one failed write among several; coverage, the switch per wildcard, the reload |
+| `internal/ct/loop_integration_test.go` | the loop against a local websocket: bad messages, reconnection, sessions, dropped matches, message size, counters written at shutdown |
+| `internal/runs/ct_integration_test.go` | the lane with verification off up to the notification, an unreached host kept, a name that never answers |
 
-They call `Handle`, which matches and writes in one go. No test: `Loop`, `connect`, `read` and `write`, so
-reconnection, dropped matches and sessions are not covered.
+The two integration files of `internal/ct` share `newFeed`; `sees` goes through `Handle`, which matches and writes
+in one go. No test: the growth of the reconnection backoff, the writer's 30 second tick.

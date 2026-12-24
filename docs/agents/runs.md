@@ -149,8 +149,12 @@ FastRecon retries on a 5xx, a 429 or a transport error, never on another 4xx.
 
 | File | Guards |
 |---|---|
-| `runs_integration_test.go` | requeue on busy, a failed recon leaves its wildcard, recovery is announced, auto-scan |
-| `jobs_integration_test.go` | delivery through the real routes, second copy, copy during ingestion, restart, switch back to `serve`, timeout stops the job, a shutdown during a start or a stop |
-| `scaleway_test.go`, `token_test.go` | request shape, states, definition check, arguments and redaction, token binding |
+| `runs_integration_test.go` | what a recon asks, writes, dates and announces; the helpers of the package's other files |
+| `queue_integration_test.go` | requeue on busy, why a recon is refused, the rules read at the start, a paused program, candidates first, the wait after failures, one ending per run, a shutdown, recovery |
+| `jobs_integration_test.go` | start, slots, a job refused or not recorded, tokens out of the log, the watch, restart, switch back to `serve`, deadline, a shutdown during a start or a stop |
+| `reports_integration_test.go` | the job routes: one ingestion per report, a copy during it, our own error then a retry, a report that cannot be used, the size limit, tokens, runs that are not a job's |
+| `runner_test.go` | the `serve` client: request, busy or failed, a report over the limit |
+| `scaleway_test.go`, `token_test.go` | request shape, states, a refused stop, definition check, arguments and redaction, token binding |
 
-No test: `Serve` itself (status codes, size limit), a job whose ID could not be recorded, the 64 MB limit, an ingestion error answered 500 then retried.
+`eventually` waits for a state, `holdRunner` keeps a run on `serve` open. No test: a process that dies between a
+job's start and its record.

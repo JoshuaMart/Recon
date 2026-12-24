@@ -120,11 +120,12 @@ generated `OpenRule` directly.
 
 | Guarded by | Invariant |
 |---|---|
-| `classify_test.go` | label and segment boundaries, exclude first, what a `url_prefix` reaches |
+| `classify_test.go` | label and segment boundaries, exclude first, a network excluded inside another, what a `url_prefix` reaches |
 | `rule_test.go` | platform values to rules, the untracked reasons |
 | `scopesextractor_test.go` | an answer that cannot be trusted is refused |
-| `sync_integration_test.go` | idempotence, local rules kept, archive and return, the refusal |
-| `internal/runs/runs_integration_test.go` | `Refresh` declares and classifies, auto-scan queues once |
+| `sync_test.go` | entries gathered by program |
+| `sync_integration_test.go` | idempotence, local rules kept, the untracked list, archive and return, the refusal and what it counts |
+| `sync_wiring_integration_test.go` | with `Refresh` and `Reschedule` as `serve` wires them: scope, dates and recons follow a pass. A failed pass changes nothing, two at once |
+| `internal/inventory/refresh_integration_test.go` | what `Refresh` declares, dates that move with the rules, whose auto-scan setting wins, `RefreshAll` queues nothing, `SyncSchedule` over a pause and a return |
 
-Not tested: a `cidr` exclusion, the sync with its `Refresh` and `Reschedule` wired, `RefreshAll`, two passes at
-once, a value leaving the untracked list.
+Not tested: a rule committed between the last read of an ingestion and its commit.

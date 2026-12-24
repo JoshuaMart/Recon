@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -47,6 +48,16 @@ func TestStartSendsTheInvocationAsArguments(t *testing.T) {
 	}
 }
 
+// Recorded without an ID, the job could be neither watched nor stopped.
+func TestAStartThatNamesNoJobIsAnError(t *testing.T) {
+	for _, answer := range []string{`{"job_runs":[]}`, `{"job_runs":[{"id":""}]}`, `<html>`} {
+		s := fakeScaleway(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(answer)) })
+		if id, err := s.Start(context.Background(), nil); err == nil {
+			t.Errorf("%s = job %q, want an error", answer, id)
+		}
+	}
+}
+
 func TestARefusalIsQuotedWhole(t *testing.T) {
 	s := fakeScaleway(t, func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
@@ -58,53 +69,63 @@ func TestARefusalIsQuotedWhole(t *testing.T) {
 	}
 }
 
+// Only an ending the platform calls bad fails a run. A state it adds one day
+// is left to the deadline.
 func TestStateReadsTheEnding(t *testing.T) {
-	answers := map[string]string{
-		"/job-runs/a": `{"state":"running"}`,
-		"/job-runs/b": `{"state":"failed","reason":"exit code 3","exit_code":3}`,
-		"/job-runs/c": `{"state":"succeeded","exit_code":0}`,
-		"/job-runs/d": `{"state":"something new"}`,
-	}
-	s := fakeScaleway(t, func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(answers[strings.TrimPrefix(r.URL.Path, "/serverless-jobs/v1alpha2/regions/fr-par")]))
-	})
-	for id, want := range map[string]JobState{
-		"a": {},
-		"b": {Ended: true, Failed: true, Reason: "failed, exit code 3"},
-		"c": {Ended: true},
-		"d": {},
+	three, zero := 3, 0
+	for answer, want := range map[string]JobState{
+		`{"state":"running"}`:                                     {},
+		`{"state":"something new"}`:                               {},
+		`{"state":"succeeded","exit_code":0}`:                     {Ended: true, ExitCode: &zero},
+		`{"state":"failed","reason":"exit code 3","exit_code":3}`: {Ended: true, Failed: true, Reason: "failed, exit code 3", ExitCode: &three},
+		`{"state":"canceled"}`:                                    {Ended: true, Failed: true, Reason: "canceled"},
+		`{"state":"interrupted"}`:                                 {Ended: true, Failed: true, Reason: "interrupted"},
 	} {
-		got, err := s.State(context.Background(), id)
-		if err != nil || got.Ended != want.Ended || got.Failed != want.Failed || got.Reason != want.Reason {
-			t.Errorf("%s = %+v %v, want %+v", id, got, err, want)
+		var path string
+		s := fakeScaleway(t, func(w http.ResponseWriter, r *http.Request) { path = r.URL.Path; _, _ = w.Write([]byte(answer)) })
+		got, err := s.State(context.Background(), "run-9")
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s = %+v %v, want %+v", answer, got, err, want)
+		}
+		if path != "/serverless-jobs/v1alpha2/regions/fr-par/job-runs/run-9" {
+			t.Errorf("read at %s", path)
 		}
 	}
 }
 
-func TestStoppingAnEndedJobIsNotAnError(t *testing.T) {
-	s := fakeScaleway(t, func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasSuffix(r.URL.Path, "/stop") {
-			w.WriteHeader(http.StatusPreconditionFailed)
-			return
+// The platform refuses to stop a job that ended, which is what was wanted. Any
+// other refusal leaves a job running, and is said.
+func TestARefusedStopIsAnErrorUnlessTheJobEnded(t *testing.T) {
+	for state, wantErr := range map[string]bool{"succeeded": false, "failed": false, "running": true} {
+		s := fakeScaleway(t, func(w http.ResponseWriter, r *http.Request) {
+			if strings.HasSuffix(r.URL.Path, "/stop") {
+				w.WriteHeader(http.StatusPreconditionFailed)
+				return
+			}
+			_, _ = w.Write([]byte(`{"state":"` + state + `"}`))
+		})
+		if err := s.Stop(context.Background(), "x"); (err != nil) != wantErr {
+			t.Errorf("a refused stop of a %s job = %v, want an error: %v", state, err, wantErr)
 		}
-		_, _ = w.Write([]byte(`{"state":"succeeded"}`))
-	})
-	if err := s.Stop(context.Background(), "x"); err != nil {
-		t.Fatalf("stop of an ended job = %v", err)
 	}
 }
 
 func TestCheckRefusesADefinitionThatRetriesOrDiesFirst(t *testing.T) {
-	def := ""
-	s := fakeScaleway(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(def)) })
-	def = `{"job_timeout":"18000.000000000s","retry_policy":{"max_retries":0}}`
-	if err := s.Check(context.Background(), 30*time.Minute); err != nil {
-		t.Fatalf("a usable definition refused: %v", err)
-	}
-	def = `{"job_timeout":"1800s","retry_policy":{"max_retries":2}}`
-	err := s.Check(context.Background(), 30*time.Minute)
-	if err == nil || !strings.Contains(err.Error(), "retries 2") || !strings.Contains(err.Error(), "does not outlive") {
-		t.Fatalf("err = %v", err)
+	for _, tc := range []struct{ name, def, want string }{
+		{"usable", `{"job_timeout":"18000.000000000s","retry_policy":{"max_retries":0}}`, ""},
+		{"retries", `{"job_timeout":"18000s","retry_policy":{"max_retries":2}}`, "retries 2"},
+		// Longer than the run, but not by the time to start and deliver.
+		{"too short", `{"job_timeout":"2100s","retry_policy":{"max_retries":0}}`, "does not outlive"},
+		{"no timeout", `{"retry_policy":{"max_retries":0}}`, "does not read as a duration"},
+	} {
+		s := fakeScaleway(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(tc.def)) })
+		err := s.Check(context.Background(), 30*time.Minute)
+		if tc.want == "" && err != nil {
+			t.Errorf("%s: %v", tc.name, err)
+		}
+		if tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), ";")) {
+			t.Errorf("%s: %v, want %q alone", tc.name, err, tc.want)
+		}
 	}
 }
 

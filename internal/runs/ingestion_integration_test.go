@@ -5,12 +5,12 @@ package runs_test
 import (
 	"context"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
-	"github.com/JoshuaMart/recon/internal/inventory"
+	"github.com/JoshuaMart/recon/internal/ingest"
 	"github.com/JoshuaMart/recon/internal/scope"
-	"github.com/JoshuaMart/recon/internal/store/sqlcgen"
 )
 
 // PostgreSQL stores no NUL in text or jsonb: one in what a target chose, such
@@ -51,59 +51,154 @@ func TestAReconDoesNotTakeServicesDown(t *testing.T) {
 	}
 }
 
-// Two writers create the same asset at once: the second waits for the first,
-// and must find it created rather than create it again.
-func TestTwoWritersOfOneAssetCreateItOnce(t *testing.T) {
+// An exclusion written while a report is being ingested could not see what the
+// report was creating.
+func TestARuleWrittenDuringIngestionHolds(t *testing.T) {
 	ctx := context.Background()
-	f := setup(t)
-	now := time.Now().UTC().Truncate(time.Microsecond)
-	write := func(q *sqlcgen.Queries, rules ...scope.Rule) (inventory.Written, error) {
-		w := &inventory.Writer{Q: q, ProgramID: f.program.ID, Now: now, Classifier: scope.NewClassifier(rules)}
-		return w.Upsert(ctx, inventory.Asset{Kind: "fqdn", Key: "twice.example.com", Host: "twice.example.com", Source: "manual", Lifecycle: "candidate"})
+	f := setup(t, readFixture(t))
+	var once sync.Once
+	f.sched.Rand = func() float64 {
+		once.Do(func() {
+			if _, err := scope.OpenRule(ctx, f.st.Q, f.program.ID, scope.Rule{Kind: scope.Exclude, Matcher: scope.FQDN, Pattern: "api.example.com"}, "local", nil, time.Now().UTC()); err != nil {
+				t.Error(err)
+			}
+		})
+		return 0.5
 	}
-	first, err := f.st.Pool.Begin(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = first.Rollback(ctx) }()
-	if _, err := write(f.st.Q.WithTx(first)); err != nil {
-		t.Fatal(err)
-	}
-	type result struct {
-		w   inventory.Written
-		err error
-	}
-	second := make(chan result, 1)
-	go func() {
-		w, err := write(f.st.Q, scope.Rule{Kind: scope.Include, Matcher: scope.Apex, Pattern: "example.com"})
-		second <- result{w, err}
-	}()
-	waitLocked(t, f)
-	if err := first.Commit(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if r := <-second; r.err != nil || r.w.New {
-		t.Fatalf("second writer = %+v %v, want the asset found", r.w, r.err)
-	}
-	var created int
-	_ = f.st.Pool.QueryRow(ctx, `SELECT count(*) FROM change WHERE kind = 'new_asset'`).Scan(&created)
-	if got := current(t, f.st, f.program.ID, "fqdn", "twice.example.com"); created != 1 || got.ScopeStatus != "in_scope" {
-		t.Errorf("%d creations, scope %s: want one, and the second writer's in_scope", created, got.ScopeStatus)
+	f.recon(t)
+	got := current(t, f.st, f.program.ID, "fqdn", "api.example.com")
+	if got.ScopeStatus != "out_of_scope" || got.NextFullAt != nil || got.NextResolveAt != nil {
+		t.Errorf("api = %s, due %v %v", got.ScopeStatus, got.NextResolveAt, got.NextFullAt)
 	}
 }
 
-// waitLocked returns once a session waits for another's lock.
-func waitLocked(t *testing.T, f *fixture) {
-	t.Helper()
-	for range 500 {
-		var n int
-		if err := f.st.Pool.QueryRow(context.Background(), `SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'`).Scan(&n); err != nil {
-			t.Fatal(err)
-		}
-		if n > 0 {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
+// What a recon does not see is not gone: it swept once, on names it had just
+// found. Only a verification measures a known service whose port is missing, and
+// brings a host's date forward.
+func TestAReconMeasuresNoAbsence(t *testing.T) {
+	ctx := context.Background()
+	closed := strings.NewReplacer(
+		`"scan": {"scanned": 32, "open": 1, "refused": 31, "filtered": 0, "unknown": 0},
+     "ports": [{"port": 5432, "protocol": "tcp", "state": "open", "addresses": ["10.1.2.3"]}]}`,
+		`"scan": {"scanned": 32, "open": 0, "refused": 32, "filtered": 0, "unknown": 0}, "ports": []}`,
+		`"status_code": 200, "title": "API"`, `"status_code": 521, "title": "API"`,
+	).Replace(string(readFixture(t)))
+	f := setup(t, readFixture(t), []byte(closed))
+	f.sched.Signatures = []ingest.Signature{{Name: "gone", Statuses: []int{521}}}
+	f.sched.Ports = []int{443, 5432}
+	f.recon(t)
+	// api's service is already failing, which is what a verification hastens.
+	if _, err := f.st.Pool.Exec(ctx, `UPDATE asset_current SET lifecycle = 'flapping' WHERE key = 'api.example.com:443/tcp'`); err != nil {
+		t.Fatal(err)
 	}
-	t.Fatal("nothing waited for the first transaction")
+	if _, err := f.st.Pool.Exec(ctx, `UPDATE asset_layer SET informative_failures = 1, first_failure_at = now()
+		WHERE layer = 'http' AND asset_id = (SELECT id FROM asset WHERE key = 'api.example.com:443/tcp')`); err != nil {
+		t.Fatal(err)
+	}
+	type dates struct{ resolve, full time.Time }
+	due := func(key string) dates {
+		t.Helper()
+		cur := current(t, f.st, f.program.ID, "fqdn", key)
+		if cur.NextResolveAt == nil || cur.NextFullAt == nil {
+			t.Fatalf("%s due %v %v", key, cur.NextResolveAt, cur.NextFullAt)
+		}
+		return dates{*cur.NextResolveAt, *cur.NextFullAt}
+	}
+	api, db := due("api.example.com"), due("db.example.com")
+
+	r := f.recon(t)
+	if s := summary(t, r); r.State != "succeeded" || s.Transitions != 0 {
+		t.Fatalf("run %s, summary %+v", r.State, s)
+	}
+	var observed int
+	if err := f.st.Pool.QueryRow(ctx, `SELECT count(*) FROM observation o JOIN asset a ON a.id = o.asset_id
+		WHERE a.key = 'db.example.com:5432/tcp' AND o.run_id = $1`, r.ID).Scan(&observed); err != nil {
+		t.Fatal(err)
+	}
+	if observed != 0 {
+		t.Errorf("a recon wrote %d observations on a service it did not see", observed)
+	}
+	if got := due("api.example.com"); got != api {
+		t.Errorf("a recon moved api's dates from %v to %v", api, got)
+	}
+	if got := due("db.example.com"); got != db {
+		t.Errorf("a recon moved db's dates from %v to %v", db, got)
+	}
+}
+
+// One entry the scanner garbles, or lists twice, costs that entry.
+func TestAReportSurvivesItsBadHosts(t *testing.T) {
+	fx := strings.Replace(string(readFixture(t)), `"hosts": [`, `"hosts": [
+		{"host": "not a host", "status": "live", "addresses": ["10.1.2.4"]},
+		{"host": "db.example.com", "status": "live", "addresses": ["10.1.2.3"]},`, 1)
+	// The second copy is what the fixture holds: were it read, db would have ports.
+	f := setup(t, []byte(fx))
+	r := f.recon(t)
+	if r.State != "succeeded" {
+		t.Fatalf("run = %s: %s", r.State, *r.Error)
+	}
+	if s := summary(t, r); s.Invalid != 1 || s.AssetsCreated != 5 {
+		t.Errorf("summary = %+v, want 1 invalid and 5 hosts", s)
+	}
+	if db := current(t, f.st, f.program.ID, "fqdn", "db.example.com"); db.TcpState != nil {
+		t.Errorf("db was read twice: tcp %s from its second copy", *db.TcpState)
+	}
+}
+
+// Without a first date a host is never verified: it needs one whatever the recon
+// learned of it, down to a name it only listed.
+func TestEveryHostOfAReconGetsAFirstDate(t *testing.T) {
+	f := setup(t, readFixture(t))
+	f.recon(t)
+	for _, key := range []string{"api.example.com", "db.example.com", "old.example.com", "mx.example.com", "slow.example.com"} {
+		if cur := current(t, f.st, f.program.ID, "fqdn", key); cur.NextResolveAt == nil {
+			t.Errorf("%s (%s) has no resolve date", key, cur.Lifecycle)
+		}
+	}
+}
+
+// A second recon sees again what answers it, addresses and services included,
+// and not a name that is gone.
+func TestAReconSightsWhatAnswers(t *testing.T) {
+	ctx := context.Background()
+	f := setup(t, readFixture(t))
+	f.recon(t)
+	first := current(t, f.st, f.program.ID, "fqdn", "old.example.com").LastSeen
+	f.recon(t)
+	for _, tc := range []struct {
+		kind, key string
+		seen      bool
+	}{
+		{"fqdn", "api.example.com", true},
+		{"ip", "10.1.2.3", true},
+		{"service", "db.example.com:5432/tcp", true},
+		{"fqdn", "old.example.com", false},
+		{"fqdn", "slow.example.com", false},
+	} {
+		if got := current(t, f.st, f.program.ID, tc.kind, tc.key).LastSeen; got.After(first) != tc.seen {
+			t.Errorf("%s: first recon at %s, last seen at %s; seen again: want %v", tc.key, first, got, tc.seen)
+		}
+	}
+	var apart int
+	if err := f.st.Pool.QueryRow(ctx, `SELECT count(*) FROM asset a JOIN asset_current c ON c.asset_id = a.id
+		WHERE a.last_seen <> c.last_seen OR a.scope_status <> c.scope_status`).Scan(&apart); err != nil {
+		t.Fatal(err)
+	}
+	if apart != 0 {
+		t.Errorf("%d assets differ from their current state", apart)
+	}
+}
+
+// A source left without a key was not asked. One that failed makes the recon
+// shorter than it looks, and is counted.
+func TestOnlyASourceThatFailedIsCounted(t *testing.T) {
+	fx := readFixture(t) // crt ok, chaos skipped_no_key
+	failed := strings.Replace(string(fx), `{"name": "crt", "status": "ok"`, `{"name": "crt", "status": "error"`, 1)
+	f := setup(t, fx, []byte(failed))
+	if s := summary(t, f.recon(t)); s.SourcesFailing != 0 {
+		t.Errorf("%d sources failing, want none", s.SourcesFailing)
+	}
+	if s := summary(t, f.recon(t)); s.SourcesFailing != 1 {
+		t.Errorf("%d sources failing, want crt", s.SourcesFailing)
+	}
 }

@@ -136,11 +136,20 @@ sorted order, so the choice is stable.
 
 | Guarded by | Invariant |
 |---|---|
-| `internal/runs/runs_integration_test.go` | an identical or noisy report writes nothing, changes, degraded runs, the perimeter of a recon |
-| `internal/runs/verification_integration_test.go` | targets only, unreached hosts move on, unswept ports are not refused, unseen ports are not closed, a resolve keeps the CDN, sightings, wildcards do not promote |
-| `internal/runs/ingestion_integration_test.go` | a NUL from a target, a recon that takes no service down |
+| `qualify_test.go` | the outcome of every status, reason and sweep, and which answers are a dead origin |
+| `normalize_test.go` | what each layer keeps, sorts and drops, and which ports are carried as unseen |
+| `ingest_test.go`, `report_test.go` | the perimeter of each kind of run, another schema major refused, which escapes `dropNUL` removes |
+| `canon_test.go`, `geoip_test.go` | canonical forms; a missing or damaged file, and lookups where the files are present |
+| `internal/inventory/inventory_integration_test.go` | `asset` and `asset_current` agree after each write, two writers of one asset, what moves `last_changed` |
+| `internal/inventory/declare_integration_test.go` | the lineage of a declared URL, addresses, a bad entry writes nothing |
+| `internal/runs/runs_integration_test.go` | an identical or noisy report writes nothing, changes, degraded runs |
+| `internal/runs/ingestion_integration_test.go` | a NUL, a garbled or repeated host, a recon that measures no absence and takes no service down, first dates, sightings, only a new answer is rendered, a rule written meanwhile |
+| `internal/runs/verification_integration_test.go` | targets only, a resolve keeps the CDN |
+| `internal/runs/verification_ports_integration_test.go` | unswept and unseen ports, a port closed on a healthy host, more than 24 open ports |
 | `internal/runs/jobs_integration_test.go` | a second copy is turned away |
-| `report_test.go` | which escapes `dropNUL` removes |
-| `canon_test.go`, `geoip_test.go` | canonical forms; lookups, skipped when the files are absent |
 
-The rest of `internal/ingest` is only tested with Docker. Not tested: too many ports, two reports at once.
+`internal/runs/verification_integration_test.go` holds the helpers of the verification tests: `world` answers the
+runs, `pass` moves the clock to the next due date. Call `serviceUp` before testing what becomes of a service.
+
+Not tested: two reports at once, the choice among several addresses in `GeoIP.First` (no writer of MMDB files is
+a dependency).

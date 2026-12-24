@@ -128,11 +128,16 @@ the other.
 
 | Guarded | By |
 |---|---|
-| target or renderer, from real answers, a NUL in one | `internal/fingerprint/client_test.go` |
-| volatile fields, versions, precision, major | `internal/fingerprint/normalize_test.go` |
-| same image, key traversal, one key written twice at once | `internal/fingerprint/screenshot_test.go` |
-| URL, politeness, retry curve | `internal/render/dispatcher_test.go` |
-| the whole path: dedup, 429, backoff, missing capture, redirect, major version, paging, garbage collection, a paused program, a failure between two renders, a page the renderer fails on, a version that cannot be read | `internal/runs/render_integration_test.go` |
+| what is asked, target or renderer, from real answers, `Retry-After`, a NUL in an answer | `internal/fingerprint/client_test.go` |
+| volatile fields, order, versions, precision, major | `internal/fingerprint/normalize_test.go` |
+| same image, key traversal, listing, one key written twice, at once or later | `internal/fingerprint/screenshot_test.go` |
+| URL, politeness, retry curve; what search reads of a render | `internal/render/dispatcher_test.go`, `current_test.go` |
+| what may be rendered, the queue's order and paging, 429, the limit going back up, a renderer that is down, shutdown | `internal/render/dispatcher_integration_test.go` |
+| a page the renderer fails on, a result that cannot be written, the renderer's version | `internal/render/faults_integration_test.go` |
+| dedup, technology changes, a failure between two renders, backoff, missing capture, redirects | `internal/render/writer_integration_test.go` |
+| the cap on screenshots, garbage collection, files two services share | `internal/render/screenshots_integration_test.go` |
+| what gives a render its date: a recon, an answer that moved, a program paused and back | `internal/runs/render_integration_test.go` |
 
-No test covers the limit going back up, the priority order, or the cap on kept
-screenshots.
+`pass` in the fixture of `internal/render` waits for the renders it started, so its tests never sleep.
+
+No test: the hourly timer of the garbage collection.

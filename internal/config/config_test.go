@@ -2,9 +2,13 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
+	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -43,28 +47,6 @@ func TestLoadMergesFileThenEnvironment(t *testing.T) {
 	}
 }
 
-func TestValidateReportsEveryProblem(t *testing.T) {
-	_, err := load("", []string{"RECON_LOG__LEVEL=loud", "RECON_PUBLIC_URL=recon.example"})
-	if err == nil {
-		t.Fatal("expected an error")
-	}
-	for _, want := range []string{"api_key", "database.url", "public_url", "log.level"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("error does not mention %s: %v", want, err)
-		}
-	}
-}
-
-func TestScopesExtractorNeedsAKey(t *testing.T) {
-	_, err := load("", []string{
-		"RECON_API_KEY=" + key, "RECON_DATABASE__URL=postgres://x",
-		"RECON_SCOPES_EXTRACTOR__URL=http://scopes:4567",
-	})
-	if err == nil || !strings.Contains(err.Error(), "scopes_extractor.api_key") {
-		t.Fatalf("err = %v", err)
-	}
-}
-
 func TestDurationsFromTheEnvironment(t *testing.T) {
 	c, err := load("", []string{
 		"RECON_API_KEY=" + key, "RECON_DATABASE__URL=postgres://x",
@@ -78,16 +60,11 @@ func TestDurationsFromTheEnvironment(t *testing.T) {
 	}
 }
 
-func TestShortAPIKeyIsRefused(t *testing.T) {
-	_, err := load("", []string{"RECON_API_KEY=short", "RECON_DATABASE__URL=postgres://x"})
-	if err == nil || !strings.Contains(err.Error(), "32 characters") {
-		t.Fatalf("err = %v, want the length rule", err)
-	}
-}
-
 func TestMissingFileIsAnError(t *testing.T) {
-	if _, err := load(filepath.Join(t.TempDir(), "absent.yml"), nil); err == nil {
-		t.Fatal("a config path that does not exist must fail, not fall back to defaults")
+	// Valid but for the file: falling back to the defaults would start.
+	_, err := load(filepath.Join(t.TempDir(), "absent.yml"), []string{"RECON_API_KEY=" + key, "RECON_DATABASE__URL=postgres://x"})
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("err = %v, want the missing file", err)
 	}
 }
 
@@ -125,9 +102,27 @@ func TestPublicLeavesSecretsOut(t *testing.T) {
 	}
 }
 
-// The settings page shows every setting the example file documents: a new one
-// cannot be left out.
-func TestPublicListsEverySetting(t *testing.T) {
+// A new secret is only hidden by its tag, which is easily forgotten.
+func TestASettingNamedLikeASecretIsHidden(t *testing.T) {
+	named := regexp.MustCompile(`(key|token|secret|password|header)$`)
+	found := 0
+	for path, v := range flat("", Defaults().Public()) {
+		if !named.MatchString(path) {
+			continue
+		}
+		found++
+		if _, hidden := v.(map[string]bool); !hidden {
+			t.Errorf("%s is shown on the settings page: tag it secret", path)
+		}
+	}
+	if found == 0 {
+		t.Error("no setting is named like a secret: this test proves nothing")
+	}
+}
+
+// The example file, the settings and the settings page name the same ones: a new
+// setting cannot be left out of the file, nor a removed one stay in it.
+func TestTheExampleFileListsEverySetting(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join("..", "..", "config.example.yml"))
 	if err != nil {
 		t.Fatal(err)
@@ -136,58 +131,31 @@ func TestPublicListsEverySetting(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var walk func(prefix string, want, got map[string]any)
-	walk = func(prefix string, want, got map[string]any) {
-		for k, v := range want {
-			g, ok := got[k]
-			if !ok {
-				t.Errorf("%s%s is in config.example.yml but not on the settings page", prefix, k)
-				continue
-			}
-			if wm, ok := v.(map[string]any); ok {
-				if gm, ok := g.(map[string]any); ok && gm["set"] == nil {
-					walk(prefix+k+".", wm, gm)
-				}
-			}
+	inFile, onPage := flat("", example), flat("", Defaults().Public())
+	if len(inFile) < 40 {
+		t.Fatalf("%d settings read from the file", len(inFile))
+	}
+	for k := range inFile {
+		if _, ok := onPage[k]; !ok {
+			t.Errorf("%s is in config.example.yml but is not a setting shown on the page", k)
 		}
 	}
-	walk("", example, Defaults().Public())
+	for k := range onPage {
+		if _, ok := inFile[k]; !ok {
+			t.Errorf("%s is a setting, but not in config.example.yml", k)
+		}
+	}
 }
 
-func TestRunnerValidation(t *testing.T) {
-	valid := func(mod func(*Config)) error {
-		c := Defaults()
-		c.APIKey, c.Database.URL = key, "postgres://x"
-		c.Runner.Provider, c.Runner.Region, c.Runner.JobID, c.Runner.SecretKey = "scaleway", "fr-par", "job", "secret"
-		c.PublicURL = "https://recon.example"
-		if mod != nil {
-			mod(&c)
+// flat gives each setting's value its path. A secret is a value too.
+func flat(prefix string, m map[string]any) map[string]any {
+	out := map[string]any{}
+	for k, v := range m {
+		if section, ok := v.(map[string]any); ok {
+			maps.Copy(out, flat(prefix+k+".", section))
+			continue
 		}
-		return c.Validate()
+		out[prefix+k] = v
 	}
-	if err := valid(nil); err != nil {
-		t.Fatalf("a full scaleway runner refused: %v", err)
-	}
-	for name, mod := range map[string]func(*Config){
-		"no secret":            func(c *Config) { c.Runner.SecretKey = "" },
-		"http callback":        func(c *Config) { c.Runner.CallbackURL = "http://vps.example:8080" },
-		"http public url":      func(c *Config) { c.PublicURL = "http://recon.example" },
-		"half set under serve": func(c *Config) { c.Runner.Provider, c.Runner.Region = "serve", "" },
-		"unknown provider":     func(c *Config) { c.Runner.Provider = "lambda" },
-	} {
-		if valid(mod) == nil {
-			t.Errorf("%s: accepted", name)
-		}
-	}
-	for name, mod := range map[string]func(*Config){
-		"http to localhost": func(c *Config) { c.Runner.CallbackURL = "http://localhost:8080" },
-		"serve, kept set":   func(c *Config) { c.Runner.Provider = "serve" },
-		"serve, none set": func(c *Config) {
-			c.Runner.Provider, c.Runner.Region, c.Runner.JobID, c.Runner.SecretKey = "serve", "", "", ""
-		},
-	} {
-		if err := valid(mod); err != nil {
-			t.Errorf("%s: refused: %v", name, err)
-		}
-	}
+	return out
 }

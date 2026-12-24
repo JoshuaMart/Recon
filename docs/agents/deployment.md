@@ -133,8 +133,8 @@ together. One script serves the nightly loop, the Makefile and the integration t
 | Guarded | By |
 |---|---|
 | a failed nightly dump keeps the good ones, a dump restores over damaged data, a truncated one changes nothing, a file that is not a dump is refused | `internal/store/store_integration_test.go` |
-| the example file equals the defaults, every setting reaches the settings page, no secret does | `internal/config/config_test.go` |
-| the runner settings | `TestRunnerValidation` |
+| the example file equals the defaults, it lists every setting and so does the settings page, no secret is shown | `internal/config/config_test.go` |
+| each wrong value is refused with the name of its setting, the runner's settings together | `internal/config/validate_test.go` |
 
 Not covered: the pruning of old dumps, the isolation in CI, and that the two Compose files
 agree with each other and with `.env.example`.

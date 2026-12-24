@@ -39,12 +39,16 @@ type Serve struct {
 	url   string
 	token string
 	http  *http.Client
+	limit int64 // of a report, in bytes
 }
 
 // NewServe builds a runner for the instance at url. timeout is the run's own
 // budget; the HTTP call waits a margin longer for the report to arrive.
 func NewServe(url, token string, timeout time.Duration) *Serve {
-	return &Serve{url: strings.TrimSuffix(url, "/"), token: token, http: &http.Client{Timeout: timeout + 5*time.Minute}}
+	return &Serve{
+		url: strings.TrimSuffix(url, "/"), token: token, limit: maxReport,
+		http: &http.Client{Timeout: timeout + 5*time.Minute},
+	}
 }
 
 // maxReport bounds a report: a six-figure host count is tens of megabytes.
@@ -67,12 +71,12 @@ func (s *Serve) Run(ctx context.Context, req Request) ([]byte, error) {
 		return nil, fmt.Errorf("fastrecon: %w", err)
 	}
 	defer res.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(res.Body, maxReport+1))
+	raw, err := io.ReadAll(io.LimitReader(res.Body, s.limit+1))
 	if err != nil {
 		return nil, fmt.Errorf("fastrecon: reading the report: %w", err)
 	}
-	if len(raw) > maxReport {
-		return nil, fmt.Errorf("fastrecon: the report is larger than %d MB", maxReport>>20)
+	if int64(len(raw)) > s.limit {
+		return nil, fmt.Errorf("fastrecon: the report is larger than %d MB", s.limit>>20)
 	}
 	switch res.StatusCode {
 	case http.StatusOK:

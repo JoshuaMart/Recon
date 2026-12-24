@@ -21,6 +21,10 @@ func (s *server) listScreenshots(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if _, err := s.Store.Q.GetAsset(r.Context(), id); err != nil {
+		s.fail(w, r, orNotFound(err, "id"))
+		return
+	}
 	rows, err := s.Store.Q.ListScreenshots(r.Context(), id)
 	if err != nil {
 		s.fail(w, r, err)

@@ -16,7 +16,8 @@ export function ago(iso: string | null | undefined, now = Date.now()): string {
 	if (d < 45) return future ? 'in a moment' : 'just now';
 	for (const [n, unit] of units) {
 		if (d < n) {
-			const v = Math.round(d);
+			// Down: 23.9 hours are not a day, and not 24 hours either.
+			const v = Math.floor(d);
 			const s = `${v} ${plural(v, unit)}`;
 			return future ? `in ${s}` : `${s} ago`;
 		}

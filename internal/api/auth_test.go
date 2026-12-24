@@ -61,18 +61,14 @@ func TestBearer(t *testing.T) {
 	}
 }
 
-func TestSessionCookie(t *testing.T) {
-	a := newTestAuth(t)
-	h := protected(a)
-	if login(t, a, "wrong") != nil {
-		t.Fatal("a wrong key must not get a cookie")
-	}
+// session is a login and what sends its cookie, from an origin or none.
+func session(t *testing.T, a *Auth) func(origin string) func(*http.Request) {
+	t.Helper()
 	c := login(t, a, testKey)
-	if c == nil || !c.HttpOnly || !c.Secure || c.SameSite != http.SameSiteStrictMode {
-		t.Fatalf("cookie = %+v", c)
+	if c == nil {
+		t.Fatal("no cookie for the right key")
 	}
-
-	withCookie := func(origin string) func(*http.Request) {
+	return func(origin string) func(*http.Request) {
 		return func(r *http.Request) {
 			r.AddCookie(c)
 			if origin != "" {
@@ -80,27 +76,81 @@ func TestSessionCookie(t *testing.T) {
 			}
 		}
 	}
-	if got := call(t, h, http.MethodGet, withCookie("")); got != http.StatusTeapot {
-		t.Errorf("read with cookie = %d", got)
-	}
-	if got := call(t, h, http.MethodPost, withCookie("https://recon.example")); got != http.StatusTeapot {
-		t.Errorf("write from our origin = %d", got)
-	}
-	if got := call(t, h, http.MethodPost, withCookie("https://evil.example")); got != http.StatusForbidden {
-		t.Errorf("write from another origin = %d, want 403", got)
-	}
-	if got := call(t, h, http.MethodPost, withCookie("")); got != http.StatusForbidden {
-		t.Errorf("write without an origin = %d, want 403", got)
-	}
+}
 
-	tampered := *c
-	tampered.Value = strings.Replace(c.Value, ".", "9.", 1)
-	if got := call(t, h, http.MethodGet, func(r *http.Request) { r.AddCookie(&tampered) }); got != http.StatusUnauthorized {
+func TestLoginGivesACookieForTheRightKey(t *testing.T) {
+	a := newTestAuth(t)
+	if login(t, a, "wrong") != nil {
+		t.Error("a wrong key got a cookie")
+	}
+	if c := login(t, a, testKey); c == nil || !c.HttpOnly || !c.Secure || c.SameSite != http.SameSiteStrictMode || c.Path != "/" {
+		t.Errorf("cookie = %+v", c)
+	}
+	// A browser drops a Secure cookie on a local http instance.
+	local, err := NewAuth(testKey, "http://localhost:8080")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := login(t, local, testKey); c == nil || c.Secure {
+		t.Errorf("cookie over http = %+v, want it without Secure", c)
+	}
+}
+
+func TestLogoutClearsTheCookie(t *testing.T) {
+	rec := httptest.NewRecorder()
+	newTestAuth(t).Logout(rec, httptest.NewRequestWithContext(t.Context(), http.MethodDelete, "/api/session", nil))
+	// Another name or path would leave the session in the browser.
+	if c := rec.Result().Cookies(); len(c) != 1 || c[0].Name != SessionCookie || c[0].Path != "/" || c[0].Value != "" || c[0].MaxAge != -1 {
+		t.Errorf("cookies = %v, want the session's removed", c)
+	}
+}
+
+func TestAWriteWithTheCookieNeedsOurOrigin(t *testing.T) {
+	a := newTestAuth(t)
+	h, from := protected(a), session(t, a)
+	for _, tc := range []struct {
+		method, origin string
+		want           int
+	}{
+		{http.MethodGet, "", http.StatusTeapot},
+		{http.MethodPost, "https://recon.example", http.StatusTeapot},
+		{http.MethodPost, "https://evil.example", http.StatusForbidden},
+		{http.MethodPost, "", http.StatusForbidden},
+		{http.MethodPatch, "null", http.StatusForbidden},
+		{http.MethodDelete, "http://recon.example", http.StatusForbidden},
+	} {
+		if got := call(t, h, tc.method, from(tc.origin)); got != tc.want {
+			t.Errorf("%s from %q = %d, want %d", tc.method, tc.origin, got, tc.want)
+		}
+	}
+}
+
+func TestAWrongKeyIsRefusedEvenWithASession(t *testing.T) {
+	a := newTestAuth(t)
+	from := session(t, a)
+	if got := call(t, protected(a), http.MethodGet, func(r *http.Request) {
+		from("")(r)
+		r.Header.Set("Authorization", "Bearer nope")
+	}); got != http.StatusUnauthorized {
+		t.Errorf("a wrong key beside a session = %d, want 401", got)
+	}
+}
+
+func TestASessionEndsAndCannotBeExtended(t *testing.T) {
+	a := newTestAuth(t)
+	h, from := protected(a), session(t, a)
+	c := login(t, a, testKey)
+	c.Value = strings.Replace(c.Value, ".", "9.", 1)
+	if got := call(t, h, http.MethodGet, func(r *http.Request) { r.AddCookie(c) }); got != http.StatusUnauthorized {
 		t.Errorf("tampered expiry = %d, want 401", got)
 	}
-
-	a.now = func() time.Time { return time.Now().Add(sessionTTL + time.Hour) }
-	if got := call(t, h, http.MethodGet, withCookie("")); got != http.StatusUnauthorized {
+	start := time.Now()
+	a.now = func() time.Time { return start.Add(sessionTTL - time.Hour) }
+	if got := call(t, h, http.MethodGet, from("")); got != http.StatusTeapot {
+		t.Errorf("an hour before its end = %d", got)
+	}
+	a.now = func() time.Time { return start.Add(sessionTTL + time.Hour) }
+	if got := call(t, h, http.MethodGet, from("")); got != http.StatusUnauthorized {
 		t.Errorf("expired session = %d, want 401", got)
 	}
 }

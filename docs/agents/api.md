@@ -119,16 +119,25 @@ Never add a `DELETE` on a program, a rule or an asset
 
 ## Tests
 
+`routes_test.go` reads the route table from the source of `server.go`. Three tests run over all of it, so a new
+route is covered without being named: keep registering routes in `Handler`, with a literal pattern.
+
 | Guarded | By |
 |---|---|
-| bearer, cookie, origin, tampering, expiry, key change | `auth_test.go` |
-| an unknown API path is a JSON 404, not the page | `server_test.go` |
+| every route but the public ones refuses a request without a credential, the API key does not open a job's routes | `server_test.go` |
+| no `GET` writes: each answers on a read-only database. A malformed id answers `404`, like an unknown one | `instance_integration_test.go` |
+| bearer, cookie, origin, tampering, expiry, key change, signing out | `auth_test.go` |
+| an unknown API path or method is a JSON `404`, a `500` keeps its reason for the log, each answer of a sync | `server_test.go` |
 | run tokens, their purpose, the `409` on a second copy | `internal/runs/token_test.go`, `internal/runs/jobs_integration_test.go` |
-| programs, rules, search, export, triage, rule and program edits at once from two clients, a note edited, JSON columns | `programs_integration_test.go` |
-| saved searches, an alert evaluated after its commit, feed, mark as seen, probe, activity | `console_integration_test.go` |
-| a database failure is not taken for a refused query | `saved_test.go` |
+| health, activity, settings, empty lists that are not `null` | `instance_integration_test.go` |
+| programs and rules: refusals that change nothing, due dates that follow, two edits at once | `programs_integration_test.go`, `rules_integration_test.go` |
+| what is queued by a recon or by the N oldest, the run pages, the certificate feed per wildcard | `runs_integration_test.go` |
+| manual entry, probe and render with their reasons, screenshots and their headers, the asset page, pivots, triage | `assets_integration_test.go` |
+| refused queries, facets, paging with a cursor, the four exports | `search_integration_test.go` |
+| the feed, mark as seen, saved searches, an alert evaluated after its commit | `feed_integration_test.go` |
 
-Not covered: that every route but the public ones refuses a request without a credential (only
-`/api/activity` is tested), the screenshot route and its headers, `patchWildcard`, paging through a cursor
-over HTTP. `TestHealthRefusesOtherMethods` expects a `405`, on a handler built without authentication or
-interface: the real binary answers as described above.
+A new route that takes an id and reads its body first needs a valid body in
+`TestUnknownAndMalformedIDsAnswer404`.
+
+Not covered: the limit on a report (64 MiB), an export cut by a failure
+once it has started, `capped` on the unseen count.

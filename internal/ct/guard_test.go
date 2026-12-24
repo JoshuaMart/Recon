@@ -36,21 +36,6 @@ func TestAFailedWriteIsTriedAgain(t *testing.T) {
 	}
 }
 
-// A name the inventory already had takes no place under the ceiling, and is
-// still remembered.
-func TestAKnownNameGivesItsPlaceBack(t *testing.T) {
-	s, _, tg := guarded(1)
-	s.admit(tg, "known")
-	s.done(tg.ProgramID, "known", true)
-	s.giveBack(tg.ProgramID)
-	if s.admit(tg, "known") {
-		t.Fatal("a known name is written twice within the hour")
-	}
-	if !s.admit(tg, "new") {
-		t.Fatal("a known name kept a new one out")
-	}
-}
-
 // Remembered for an hour at least, two at most: an archived name's next
 // certificate after that is looked at again.
 func TestAWrittenNameIsLookedAtAgainAfterTheTTL(t *testing.T) {

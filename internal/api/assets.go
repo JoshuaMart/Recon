@@ -30,13 +30,18 @@ func (s *server) renderAsset(w http.ResponseWriter, r *http.Request) {
 	if n == 0 {
 		// A 200 is not always a yes: say why nothing will render, rather than
 		// let the caller wait for a render nobody makes.
-		writeJSON(w, http.StatusOK, map[string]any{"queued": false, "reason": renderRefusal(cur)})
+		p, err := s.Store.Q.GetProgram(r.Context(), cur.ProgramID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"queued": false, "reason": renderRefusal(cur, p.State)})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"queued": true})
 }
 
-func renderRefusal(cur sqlcgen.AssetCurrent) string {
+func renderRefusal(cur sqlcgen.AssetCurrent, programState string) string {
 	switch {
 	case cur.Kind != "service" && cur.Kind != "url":
 		return "only web services and declared URLs are rendered"
@@ -44,10 +49,11 @@ func renderRefusal(cur sqlcgen.AssetCurrent) string {
 		return "the asset is " + strings.ReplaceAll(cur.ScopeStatus, "_", " ")
 	case cur.Lifecycle == "archived":
 		return "the asset is archived"
-	case cur.Kind == "service" && cur.HttpState == nil:
-		return "the service has not answered HTTP yet"
+	case programState != "active":
+		return "the program is not active"
 	}
-	return "the program is not active"
+	// For a declared URL, the service it is on.
+	return "the service has not answered HTTP yet"
 }
 
 // probeAsset puts the asset's host first in line for a full. Verification is the

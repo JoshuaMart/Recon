@@ -13,6 +13,8 @@ func TestParseVersion(t *testing.T) {
 		"8.1.2-1ubuntu2": {8, 1, 2},
 		"1.24":           {1, 24},
 		"10":             {10},
+		"1.2.3.4.5.6.7":  {1, 2, 3, 4, 5, 6},
+		"20260101120000": nil, // more than PostgreSQL's integer holds
 		"latest":         nil,
 		"":               nil,
 	} {
@@ -79,6 +81,32 @@ func TestNormalizeDropsWhatMeasuresTheRequest(t *testing.T) {
 	}
 	if !slices.Equal(d.CookieNames, []string{"PHPSESSID"}) {
 		t.Errorf("cookie names = %v: values dropped, random names rejected", d.CookieNames)
+	}
+}
+
+// The browser reports what it met in no order: two renders of one page must not
+// differ by it, even where two entries share a name.
+func TestNormalizeLeavesNoOrderToChance(t *testing.T) {
+	r := render(t, `{"chain":[],
+		"technologies":[{"name":"PHP","version":"8.1"},{"name":"php","version":"8.1"},{"name":"PHP","version":"7.4"},{"name":"PHP","version":"7.4","category":"Language"}],
+		"scripts":[{"url":"https://a.example.com/x.js?v=1","hash":"BB"},{"url":"https://a.example.com/x.js?v=2","hash":"aa"},{"url":"https://a.example.com/x.js?v=3","hash":"AA"}],
+		"external_hosts":["B.example.net","https://a.example.net/path","b.example.net"],
+		"web_sockets":["wss://b/","wss://A/","wss://a/"]}`)
+	want, _ := json.Marshal(Normalize(r))
+	slices.Reverse(r.Technologies)
+	slices.Reverse(r.Scripts)
+	slices.Reverse(r.ExternalHosts)
+	slices.Reverse(r.WebSockets)
+	if got, _ := json.Marshal(Normalize(r)); string(got) != string(want) {
+		t.Errorf("another order, another page:\n%s\n%s", got, want)
+	}
+	d := Normalize(r)
+	if !slices.Equal(d.ExternalHosts, []string{"a.example.net", "b.example.net"}) || !slices.Equal(d.WebSockets, []string{"wss://a/", "wss://b/"}) {
+		t.Errorf("hosts %v, web sockets %v", d.ExternalHosts, d.WebSockets)
+	}
+	// The query of a script changes on every deployment or render, its content does not.
+	if want := []ScriptData{{URL: "https://a.example.com/x.js", Hash: "aa"}, {URL: "https://a.example.com/x.js", Hash: "bb"}}; !slices.Equal(d.Scripts, want) {
+		t.Errorf("scripts = %+v, want %+v", d.Scripts, want)
 	}
 }
 

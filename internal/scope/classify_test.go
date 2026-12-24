@@ -10,6 +10,8 @@ func TestClassify(t *testing.T) {
 		{Exclude, URLPrefix, "https://www.target.com/private"},
 		{Include, URLPrefix, "https://shop.other.com/app"},
 		{Include, CIDR, "10.0.0.0/24"},
+		{Exclude, CIDR, "10.0.0.128/25"},
+		{Include, URLPrefix, "https://portal.other.com:8443/"},
 	})
 	host := func(h string) Target { return Target{Kind: "fqdn", Key: h, Host: h} }
 	for _, tc := range []struct {
@@ -34,6 +36,11 @@ func TestClassify(t *testing.T) {
 		{"nor a sibling host", host("api.other.com"), Unknown},
 		{"an address in a network", Target{Kind: "ip", Key: "10.0.0.7", Host: "10.0.0.7"}, InScope},
 		{"an address outside", Target{Kind: "ip", Key: "10.0.1.7", Host: "10.0.1.7"}, Unknown},
+		{"an address in an excluded part of it", Target{Kind: "ip", Key: "10.0.0.200", Host: "10.0.0.200"}, OutOfScope},
+		{"and its service", Target{Kind: "service", Key: "10.0.0.200:443/tcp", Host: "10.0.0.200", Port: 443}, OutOfScope},
+		{"the excluded path itself", Target{Kind: "url", Key: "https://www.target.com/private", Host: "www.target.com", Port: 443}, OutOfScope},
+		{"a path under a root on a port", Target{Kind: "url", Key: "https://portal.other.com:8443/login", Host: "portal.other.com", Port: 8443}, InScope},
+		{"not that path on another port", Target{Kind: "url", Key: "https://portal.other.com/login", Host: "portal.other.com", Port: 443}, Unknown},
 	} {
 		if got := c.Classify(tc.t); got != tc.want {
 			t.Errorf("%s: Classify(%s) = %s, want %s", tc.name, tc.t.Key, got, tc.want)

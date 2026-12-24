@@ -102,7 +102,7 @@ pass to pass, and read as assets entering.
 3. `hasFields`, if `has:` should accept it: it is a separate map.
 4. For a new `Kind`, a branch in `compiler.value`. Without one the field fails at run time, not at build time.
 5. The table of `docs/guide/search.md`, with an example that runs.
-6. A case in `TestPageExamples`, on an asset that has the value and one that has none.
+6. Its value on the asset of `TestEveryFieldReadsItsColumn`, which runs the `Example` against it.
 
 ## Pitfalls
 
@@ -124,13 +124,20 @@ pass to pass, and read as assets entering.
 
 ## Tests
 
-- `parse_test.go`: printing back, precedence, quoting, accents and spaces.
-- `compile_test.go`: status classes, ages past what a duration holds.
-- `search_integration_test.go`: the version table row by row, examples against a known inventory, cursors,
-  negated kinds, folding. `TestEveryQueryOnThePageRuns` runs the guide page: every inline code span holding
-  a field and a value, and the lines of the first code block. That block must stay the first one, and
-  without a language. An example that must fail goes in a labelled block, and a colon in the prose between two
-  code spans of one line is read as a query.
-- `internal/api`: the routes, export formats, `change:` refused outside the feed, marking as seen.
-- No test: facets and exports in the hosts view, paging through the feed, ignored assets left out of the
-  unseen ones.
+| Guarded | By |
+|---|---|
+| printing back to the same tree, precedence, quoting, spaces and accents, where an error points | `parse_test.go` |
+| ages past what a duration holds | `compile_test.go` |
+| every field and `has:` on its own column, their negations, dates, networks, LIKE's wildcards | `fields_integration_test.go` |
+| the version table row by row, examples against a known inventory, refusals | `language_integration_test.go` |
+| paging, cursors, negated kinds, folding, facets against what their terms select, exports, matches | `views_integration_test.go` |
+| the feed's paging, run and `change:`, unseen, marking as seen | `feed_integration_test.go` |
+| the routes, export formats, `change:` refused outside the feed | `internal/api` |
+
+- **`TestEveryFieldReadsItsColumn` runs the `Example` of every field** on one asset that has everything and
+  two that have nothing, empty or never measured: a new field needs its value there.
+- **`TestEveryQueryOnThePageRuns` runs the guide page**: every inline code span holding a field and a value,
+  and the lines of the first code block. That block must stay the first one, and without a language. An
+  example that must fail goes in a labelled block, and a colon in the prose between two code spans of one line
+  is read as a query.
+- No test: the cap on exports.
