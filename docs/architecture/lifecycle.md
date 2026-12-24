@@ -1,15 +1,14 @@
 ---
-title: Verification and lifecycle
 description: Periodic probing of known hosts, qualified failures, the state machine and the backoff curves.
-sidebar:
-  order: 7
 ---
+
+# Verification and lifecycle
 
 ## Verification is periodic, discovery is not
 
 Verification asks one question of the inventory: **what still answers?** It is a FastRecon run over an
 explicit list of hosts, the only shape where a missing answer means something
-([P1](/architecture/principles/#p1-absence-of-proof-is-not-proof-of-absence)).
+([P1](principles.md#p1-absence-of-proof-is-not-proof-of-absence)).
 
 ```mermaid
 flowchart LR
@@ -20,7 +19,7 @@ flowchart LR
 ```
 
 Verification has no queue of its own: the due dates on `asset_current` **are** the queue. A run that
-dies moves nothing, so once it [times out](/architecture/stack/#run-states) the next tick picks the
+dies moves nothing, so once it [times out](stack.md#run-states) the next tick picks the
 same hosts again.
 
 A run covers **one program and one stage**: the tick takes the program holding the oldest due date,
@@ -37,7 +36,7 @@ off, so starting Recon never scans every declared host before you decide to.
 |---|---|---|---|
 | `next_resolve_at` | `resolve` | 24 h | one DNS round trip, nothing sent to the target |
 | `next_full_at` | `full` | 72 h | port sweep plus HTTP probe |
-| `next_render_at` | Fingerprinter | 21 d | a browser render, see [fingerprinting](/architecture/fingerprinting/) |
+| `next_render_at` | Fingerprinter | 21 d | a browser render, see [fingerprinting](fingerprinting.md) |
 
 `full` runs every stage below it, so a host due for both gets one `full`. Targets are always `fqdn`
 assets: services are measured through their host's `full` run, addresses through the hosts resolving to
@@ -184,7 +183,7 @@ timeline
 | backoff on `full` has a floor (1 h) | a failing host always holds the earliest due date and would starve the rest |
 | the stage that ran always moves its own date past now | a date left in the past makes the host due again at once, in a loop |
 | a failing `dns` layer backs off on `resolve`, a failing `tcp` or `http` layer on `full` | each failure is re-measured by the cheapest stage that can see it |
-| all values are configuration | [P6](/architecture/principles/#p6-configuration-is-data) |
+| all values are configuration | [P6](principles.md#p6-configuration-is-data) |
 
 ## Where transitions happen
 

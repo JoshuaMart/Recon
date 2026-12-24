@@ -1,9 +1,8 @@
 ---
-title: Principles
 description: The rules every implementation decision answers to.
-sidebar:
-  order: 2
 ---
+
+# Principles
 
 ## P1: Absence of proof is not proof of absence
 
@@ -31,7 +30,7 @@ what makes that useful.
 
 A timeout is not a death. A failure counts toward death only when something reached the target and
 reported an absence (`nxdomain`, connection refused). Everything else makes the asset
-**unobservable**, never dead. See [lifecycle](/architecture/lifecycle/#qualifying-a-failure).
+**unobservable**, never dead. See [lifecycle](lifecycle.md#qualifying-a-failure).
 
 ## P4: One producer per value
 
@@ -47,7 +46,7 @@ Each value has exactly one source, so a change means the target changed, not tha
 ## P5: Notify the essential, show the rest
 
 A notification is an interruption. Only a handful of events earn one, and anything else is one click
-away in the UI. See [notifications](/architecture/notifications/).
+away in the UI. See [notifications](notifications.md).
 
 ## P6: Configuration is data
 

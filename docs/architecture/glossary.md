@@ -1,9 +1,8 @@
 ---
-title: Glossary
 description: The project vocabulary.
-sidebar:
-  order: 15
 ---
+
+# Glossary
 
 | Term | Definition |
 |---|---|

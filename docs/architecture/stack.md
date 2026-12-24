@@ -1,9 +1,8 @@
 ---
-title: Stack and deployment
 description: The languages, the database, how runs are started and tracked, what is configured where, and what is deployed.
-sidebar:
-  order: 13
 ---
+
+# Stack and deployment
 
 ## Choices
 
@@ -174,7 +173,7 @@ A slot is a run in `running`, counted per runner.
 | recon | `fastrecon.slots` on `serve`, `runner.slots` on Scaleway | queue order, and `scan the N oldest` queues oldest first |
 | verification | 1 at a time, on the same runner as recon | due date |
 | CT candidates | 1, on `serve`, ahead of the queue | so a candidate never waits behind a batch; runs with verification off |
-| renders | adaptive, see [absorbing a burst](/architecture/fingerprinting/#absorbing-a-burst) | priority, then due date |
+| renders | adaptive, see [absorbing a burst](fingerprinting.md#absorbing-a-burst) | priority, then due date |
 
 ## Backups
 
@@ -200,7 +199,6 @@ internal/
   canon/              canonical names, URLs and networks
   store/              pool, migrations, sqlc queries, storetest for integration tests
   scope/              rule matching, ScopesExtractor sync
-  normalize/          the single normalize(layer, data)
   inventory/          assets, deduplicated observations, changes, declared assets, refresh
   ingest/             FastRecon reports: parse, normalize, qualify, write
   lifecycle/          the state machine and the backoff curves, pure functions
@@ -218,7 +216,7 @@ db/embed.go           embeds the migrations
 db/migrations/        goose
 db/queries/           SQL for sqlc
 web/                  SvelteKit, built into internal/ui/dist by make ui and by the image
-docs/                 this site
+docs/                 this site, VitePress
 deploy/compose/       the stack, Dockerfile, backup and isolation scripts
 config.example.yml    every setting with its default, checked against the code by a test
 ```

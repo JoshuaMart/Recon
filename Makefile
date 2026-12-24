@@ -78,11 +78,11 @@ sqlc-check: ## Fail if the generated query code is stale
 
 .PHONY: docs
 docs: ## Serve the design docs
-	cd docs && pnpm install && pnpm dev
+	pnpm run docs:dev
 
 .PHONY: docs-build
 docs-build: ## Build the design docs
-	cd docs && pnpm install --frozen-lockfile && pnpm build
+	pnpm run docs:build
 
 .PHONY: ui
 ui: ## Build the interface into internal/ui/dist, embedded by the next go build

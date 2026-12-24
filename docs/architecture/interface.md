@@ -1,12 +1,11 @@
 ---
-title: Interface
 description: The screens of the console, and what each one is for.
-sidebar:
-  order: 11
 ---
 
+# Interface
+
 A static single page app, served by the Recon binary. Access is one API key, entered once and kept in
-an httpOnly cookie ([API](/architecture/api/#authentication)).
+an httpOnly cookie ([API](api.md#authentication)).
 
 ```mermaid
 flowchart LR

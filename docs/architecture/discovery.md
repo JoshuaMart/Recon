@@ -1,9 +1,8 @@
 ---
-title: Discovery
 description: Four ways a name enters the inventory, one path once it is there.
-sidebar:
-  order: 6
 ---
+
+# Discovery
 
 ## Four entry points, one path
 
@@ -27,7 +26,7 @@ flowchart LR
 
 Only the scanners write observations. A certificate proves a name was issued, a BBOT file proves a tool
 saw something at some point: Recon re-measures both before believing them. The exact first due dates are
-in [lifecycle](/architecture/lifecycle/#first-due-dates).
+in [lifecycle](lifecycle.md#first-due-dates).
 
 ## Wildcard recon
 
@@ -36,8 +35,8 @@ stage: enumerate, resolve, port scan, HTTP probe.
 
 **It never runs on a timer.** It starts when:
 
-- you start it, on one wildcard or on the N oldest ([interface](/architecture/interface/#wildcards));
-- a new wildcard appears and [auto-scan](/architecture/programs/#auto-scan) is `on_new`.
+- you start it, on one wildcard or on the N oldest ([interface](interface.md#wildcards));
+- a new wildcard appears and [auto-scan](programs.md#auto-scan) is `on_new`.
 
 ```mermaid
 flowchart LR
@@ -51,7 +50,7 @@ What the report gives Recon:
 - **every source with its status**, so a source that returned nothing is visible rather than read as
   an empty perimeter;
 - **names that do not resolve**, with a reason (`nxdomain`, `no_answer`). They are kept as candidates:
-  an enumeration cannot conclude a death ([P1](/architecture/principles/#p1-absence-of-proof-is-not-proof-of-absence)),
+  an enumeration cannot conclude a death ([P1](principles.md#p1-absence-of-proof-is-not-proof-of-absence)),
   and a name that comes alive later is exactly what the candidate curve catches;
 - **hosts it did not reach**, marked `discovered`, kept as candidates with no observation, so a
   truncated run states its gap.
@@ -62,7 +61,7 @@ Its `tech` field is ignored: technologies come from the Fingerprinter only. Its 
 issuer, SANs, SPKI hash) is kept in the service's `http` observation.
 
 A recon never moves an asset toward death and never downgrades a lifecycle: it only creates assets and
-promotes candidates that now resolve ([P1](/architecture/principles/#p1-absence-of-proof-is-not-proof-of-absence)).
+promotes candidates that now resolve ([P1](principles.md#p1-absence-of-proof-is-not-proof-of-absence)).
 
 The run updates `wildcard.last_recon_at`. A failed run does not.
 
@@ -131,7 +130,7 @@ matching apex, so one name under two programs creates two assets.
 | the websocket drops | connected periods are recorded, so a gap reads as a gap |
 | the writer falls behind | the reader never waits on the database: a match with no room in the queue is dropped and counted on its session |
 
-A gap is not backfilled. It is covered by wildcard recon, and the [wildcards view](/architecture/interface/#wildcards)
+A gap is not backfilled. It is covered by wildcard recon, and the [wildcards view](interface.md#wildcards)
 shows which ones have not been scanned for a long time.
 
 ### Coverage per apex

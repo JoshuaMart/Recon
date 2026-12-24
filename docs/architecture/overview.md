@@ -1,9 +1,8 @@
 ---
-title: Overview
 description: The components, and the direction of every edge between them.
-sidebar:
-  order: 3
 ---
+
+# Overview
 
 ```mermaid
 flowchart LR
@@ -34,8 +33,8 @@ flowchart LR
 
 | Edge | Meaning |
 |---|---|
-| ScopesExtractor → scope sync | Recon pulls the scopes and reconciles its programs ([programs](/architecture/programs/)) |
-| certstream → CT matcher | new names under a known wildcard become candidates ([discovery](/architecture/discovery/#certificate-transparency)) |
+| ScopesExtractor → scope sync | Recon pulls the scopes and reconciles its programs ([programs](programs.md)) |
+| certstream → CT matcher | new names under a known wildcard become candidates ([discovery](discovery.md#certificate-transparency)) |
 | Run scheduler → FastRecon | starts a run through a runner. FastRecon never touches the database |
 | FastRecon → ingestion | fetches its target list, posts one report back |
 | Render dispatcher → Fingerprinter | renders due services and ingests the result. The Fingerprinter holds no credential |
@@ -68,4 +67,4 @@ sequenceDiagram
   I->>D: run succeeded
 ```
 
-Run states and timeouts are in [stack](/architecture/stack/#run-states).
+Run states and timeouts are in [stack](stack.md#run-states).

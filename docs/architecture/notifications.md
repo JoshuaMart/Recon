@@ -1,9 +1,8 @@
 ---
-title: Notifications and changes
 description: Every change is recorded and visible in the UI. Only a handful of them ping you.
-sidebar:
-  order: 10
 ---
+
+# Notifications and changes
 
 A notification is an interruption, and too many of them means none gets read. The rule: **every change
 lands in the UI, very few leave it.**
@@ -22,7 +21,7 @@ flowchart LR
 ## Changes
 
 A `change` row is written in the same transaction as what caused it
-([data model](/architecture/data-model/#changes)). Nothing is lost by notifying less.
+([data model](data-model.md#changes)). Nothing is lost by notifying less.
 
 | `kind` | Written when | Example |
 |---|---|---|
@@ -117,7 +116,7 @@ Channels are set in the config file, not in the UI.
 
 ## The changes feed
 
-The feed lists changes, newest first, filterable with the same [search language](/architecture/search/)
+The feed lists changes, newest first, filterable with the same [search language](search.md)
 plus `change:` (`change:port_opened,tech_version_changed`), which only the feed accepts. A change is
 unseen while it is newer than the asset's `seen_at`, and opening an asset marks everything on it as seen.
 

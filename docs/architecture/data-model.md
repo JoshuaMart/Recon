@@ -1,9 +1,8 @@
 ---
-title: Data model
 description: Assets, immutable observations, a materialized current state, and the changes recorded on them.
-sidebar:
-  order: 5
 ---
+
+# Data model
 
 ## Four layers of data
 
@@ -39,7 +38,7 @@ erDiagram
 ```
 
 The CT feed keeps `ct_session` (one row per connected period, with what it saw), `ct_apex` (what it
-brought per watched wildcard, see [coverage](/architecture/discovery/#coverage-per-apex)), and `asset_current.ct_lane`
+brought per watched wildcard, see [coverage](discovery.md#coverage-per-apex)), and `asset_current.ct_lane`
 marks a host a certificate brought until it is measured or archived.
 
 Notifications keep their own state, outside the inventory: `notification` (one message per window,
@@ -119,7 +118,7 @@ lowercase case-insensitive values, drop fields that change on every request.
 | Column | Meaning |
 |---|---|
 | `asset_id`, `program_id` | where |
-| `kind` | see the [list of kinds](/architecture/notifications/#changes) |
+| `kind` | see the [list of kinds](notifications.md#changes) |
 | `layer` | for observation changes, `NULL` otherwise |
 | `before`, `after` | the values that moved, as JSON |
 | `run_id` | the run whose report caused it, `NULL` for CT, sync, imports or your actions |
@@ -131,7 +130,7 @@ A change is written in the same transaction as what caused it. Whether you have 
 ## Current state
 
 `asset_current` is one row per asset with typed columns for everything the
-[search language](/architecture/search/) filters on:
+[search language](search.md) filters on:
 
 | Group | Columns |
 |---|---|
@@ -154,7 +153,7 @@ version to **its** technology:
 | svc 42 | jQuery | | `NULL` |
 
 The parsed version is an integer array, which PostgreSQL compares element by element. See
-[versions](/architecture/search/#technologies-and-versions).
+[versions](search.md#technologies-and-versions).
 
 ## Lineage
 
@@ -174,4 +173,4 @@ answer.
 
 Nothing is purged in the first version: assets, observations and changes are kept. Observations and
 changes are partitioned by month so that a purge, if one is ever needed, is a `DROP TABLE`.
-Screenshots are the exception, bounded per service ([fingerprinting](/architecture/fingerprinting/#screenshots)).
+Screenshots are the exception, bounded per service ([fingerprinting](fingerprinting.md#screenshots)).

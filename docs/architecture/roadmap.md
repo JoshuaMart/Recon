@@ -1,9 +1,8 @@
 ---
-title: Roadmap
 description: The build order, each phase ending in something usable.
-sidebar:
-  order: 14
 ---
+
+# Roadmap
 
 Each phase ends with something you can use, and with integration tests for what it added. A phase
 starts once the previous one works end to end. ✓ marks a finished phase.
@@ -33,8 +32,8 @@ flowchart LR
 | **6 Interface** ✓ | the screens, triage, wildcards view | a full hunt session without touching the API |
 | **7 Changes and notifications** ✓ | change rows, feed, saved search alerts, Discord | a week of use sends only what the defaults list |
 | **8 Certificate Transparency** ✓ | CT matcher, candidate flow, the certificate notification | a certificate for a new name under a wildcard is probed within a minute |
-| **9 Scaleway runner** ✓ | the [`scaleway` runner](/architecture/stack/#runs): FastRecon in a Serverless Job, `GET /runs/{id}/targets` and `POST /runs/{id}/report` behind HMAC tokens, the runner chosen per run kind in the config | a recon and a verification run in a job, scanning from an address other than the VPS, and their reports are ingested like a `serve` run's |
-| **10 BBOT import** | the [BBOT import](/architecture/discovery/#bbot-import): parser, the import route and `recon import bbot` | a BBOT `output.json` declares its names, classified against the program's scope, and observes nothing |
+| **9 Scaleway runner** ✓ | the [`scaleway` runner](stack.md#runs): FastRecon in a Serverless Job, `GET /runs/{id}/targets` and `POST /runs/{id}/report` behind HMAC tokens, the runner chosen per run kind in the config | a recon and a verification run in a job, scanning from an address other than the VPS, and their reports are ingested like a `serve` run's |
+| **10 BBOT import** | the [BBOT import](discovery.md#bbot-import): parser, the import route and `recon import bbot` | a BBOT `output.json` declares its names, classified against the program's scope, and observes nothing |
 
 ## Later
 

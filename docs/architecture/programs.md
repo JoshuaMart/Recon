@@ -1,9 +1,8 @@
 ---
-title: Programs and scope
 description: Programs come from ScopesExtractor or are entered by hand. The scope is a set of rules, and wildcards are first-class.
-sidebar:
-  order: 4
 ---
+
+# Programs and scope
 
 ## Two kinds of program
 
@@ -133,8 +132,8 @@ Every `apex` rule is a wildcard, and a wildcard carries its own recon history.
 | `on_new` | one discovery run is queued |
 
 Global default in the config, overridable per program. There is no per wildcard setting: the
-[wildcards view](/architecture/interface/#wildcards) shows the value in effect.
+[wildcards view](interface.md#wildcards) shows the value in effect.
 
 A queued recon is a `run` row in state `queued`. Runs start oldest wildcard first under a concurrency
-cap ([run states](/architecture/stack/#run-states)), so a first sync bringing two hundred wildcards does
+cap ([run states](stack.md#run-states)), so a first sync bringing two hundred wildcards does
 not start two hundred scans at once.

@@ -1,9 +1,8 @@
 ---
-title: Fingerprinting
 description: What the Fingerprinter returns, how renders are queued and paced when a recon brings a thousand services at once, and how screenshots are stored.
-sidebar:
-  order: 8
 ---
+
+# Fingerprinting
 
 FastRecon is the **detector**: is it alive, did it move, as cheaply as possible. The Fingerprinter is the
 **enricher**: a real browser, expensive, and the only source of technologies.
@@ -50,7 +49,7 @@ POST /scan
 | `external_redirect` | the URL the browser ended on when the page sent it to another host (an SSO login, by JavaScript or a meta refresh), absent otherwise. The page is then not captured and `chain` stops at the last hop on the target | kept in the observation without its query (an SSO state changes on every render). A render without a capture is not retried |
 | `web_sockets[]` | WebSocket URLs the page opened | `websocket:` filter |
 | `metadata` | `robots_txt`, `llms_txt`, `sitemap`, `favicon` (data URI), `favicon_url`, `favicon_hash` (mmh3) | `has:robots`, `has:llms_txt`, `favicon:` pivot |
-| `network` | `host`, `ips`, `cname` | dropped: DNS belongs to FastRecon ([P4](/architecture/principles/#p4-one-producer-per-value)) |
+| `network` | `host`, `ips`, `cname` | dropped: DNS belongs to FastRecon ([P4](principles.md#p4-one-producer-per-value)) |
 | `screenshot` | base64 JPEG of the viewport | [screenshots](#screenshots) |
 | `scanned_at`, `version` | when, and which build | `version` goes to `observation.producer_version`, never compared, so a bump alone writes no change |
 
@@ -160,7 +159,7 @@ what makes a host worth a look, and the browser sits on a network that reaches n
 ## Technologies
 
 Technologies come **only** from the Fingerprinter. Each one becomes a row of `asset_tech` with its raw
-and parsed version, which is what makes [version filters](/architecture/search/#technologies-and-versions)
+and parsed version, which is what makes [version filters](search.md#technologies-and-versions)
 possible.
 
 | Raw | Parsed | Note |

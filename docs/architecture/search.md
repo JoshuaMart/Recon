@@ -1,9 +1,8 @@
 ---
-title: Search language
 description: A text DSL for filtering the inventory, with version ranges on technologies, saved searches and facets.
-sidebar:
-  order: 9
 ---
+
+# Search language
 
 The inventory is only useful if it can be queried precisely. Search is a **text language**, in the
 spirit of Shodan or GitHub search, typed in one box and editable through facets.
@@ -89,7 +88,7 @@ operator compares against one end of it:
 | `tech:jquery@?` | jQuery with no detected version | |
 | `category:"Web servers"` | any technology in that category | |
 
-Comparison runs on the [parsed version](/architecture/fingerprinting/#technologies), an integer array.
+Comparison runs on the [parsed version](fingerprinting.md#technologies), an integer array.
 A technology with no parsable version matches only a bare `tech:name` or `@?`.
 
 ## Fields
@@ -173,7 +172,7 @@ Any result exports as CSV, JSON, or a plain list of URLs or hosts, ready to pipe
 
 A query can be saved with a name. A saved search can **alert**: when an asset enters its result set,
 you get one notification for the batch. This is how you ask for any alert beyond the built-in
-essentials, see [notifications](/architecture/notifications/#saved-search-alerts).
+essentials, see [notifications](notifications.md#saved-search-alerts).
 
 | Example | Query |
 |---|---|
@@ -182,5 +181,5 @@ essentials, see [notifications](/architecture/notifications/#saved-search-alerts
 | New login pages | `title:*login*,"*sign in*" first_seen:<24h` |
 | Open databases | `port:3306,5432,27017,6379,9200 -state:inactive,archived` |
 
-A port that speaks no HTTP leaves its service a `candidate` ([lifecycle](/architecture/lifecycle/#state-machine)),
+A port that speaks no HTTP leaves its service a `candidate` ([lifecycle](lifecycle.md#state-machine)),
 so these examples exclude the dead rather than asking for `active`.
