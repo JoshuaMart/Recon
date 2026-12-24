@@ -97,8 +97,10 @@ The adapter and the rest of the SvelteKit configuration are in `vite.config.ts`:
 - `More` loads the next page as the bottom nears. **After a failure it waits for a click**: asking again at once
   would loop on an API that is down. So `onmore` must reject, not swallow the error.
 - Data from a target is text. There is no `{@html}`, and there must be none.
-- One dark theme. Both navigation bars use `aria-current` and `--accent-soft` for the current page.
-  A color is always paired with a word. Labels exist for screen readers (`sr-only`).
+- `ResponsiveNav.svelte` keeps one list of links at all widths. On narrow screens the button reveals
+  the list. Escape returns focus to the button. A route change or moving outside closes the list.
+- One dark theme. Pair colors with words. Both menus mark the current link with `aria-current`.
+  The login artwork is decorative, local and independent of the API.
 
 ## Lists kept in step by hand
 

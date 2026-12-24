@@ -176,7 +176,12 @@
 	}
 	@media (max-width: 520px) {
 		.rename { flex-wrap: wrap; }
-		.rename .input { flex-basis: 100%; }
+		.rename .input {
+			flex-basis: 100%;
+			font-size: 16px;
+			height: 44px;
+		}
+		.btn, .toggle { min-height: 44px; }
 		.saved li { justify-content: space-between; }
 		.what { flex-basis: 100%; }
 	}

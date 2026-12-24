@@ -4,8 +4,11 @@ description: The screens of the console, what each one is for, and how triage wo
 
 # Interface
 
-Recon serves the console at its public URL. Sign in with the API key. The eye button shows the key
-until you hide it or submit the form. A session lasts 30 days. Changing the key ends every session.
+Sign in at the public URL with the API key. The eye reveals it until you hide it or submit.
+Sessions last 30 days. Changing the key ends all sessions.
+
+On small screens, open the main menu beside the logo. In Settings, tap the current section to switch.
+Escape closes either menu.
 
 ```mermaid
 flowchart LR

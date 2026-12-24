@@ -5,6 +5,7 @@
 	import { api, message } from '#lib/api.ts';
 	import { allGroups } from '#lib/config.ts';
 	import type { Health, Settings } from '#lib/types.ts';
+	import ResponsiveNav from '#lib/components/ResponsiveNav.svelte';
 	import ConfigGroup from './ConfigGroup.svelte';
 	import HealthTiles from './HealthTiles.svelte';
 	import Notifications from './Notifications.svelte';
@@ -13,6 +14,9 @@
 	let settings = $state<Settings | null>(null);
 	let health = $state<Health | null>(null);
 	let loadError = $state('');
+	let loggingOut = $state(false);
+	let logoutError = $state('');
+
 	const sections = [
 		{ id: 'overview', label: 'Overview', icon: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z' },
 		{ id: 'saved', label: 'Saved searches', icon: 'M5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16l-7-5z' },
@@ -41,25 +45,25 @@
 	});
 
 	async function logout() {
-		await api.del('/api/session');
-		await goto('/login');
+		loggingOut = true;
+		logoutError = '';
+		try {
+			await api.del('/api/session');
+			await goto('/login');
+		} catch {
+			logoutError = 'Could not sign out. Try again.';
+		} finally {
+			loggingOut = false;
+		}
 	}
 </script>
 
 <svelte:head><title>{current.label} · Settings · Recon</title></svelte:head>
 
 <div class="page">
-	<div class="page-head">
+	<div class="sidebar">
 		<h1>Settings</h1>
-		<button class="btn" type="button" onclick={logout}>
-			<svg viewBox="0 0 24 24" aria-hidden="true">
-				<path d="M10 4H4v16h6M9 12h12m-5-5 5 5-5 5" />
-			</svg>
-			Sign out
-		</button>
-	</div>
-	<div class="layout">
-		<nav aria-label="Settings">
+		<ResponsiveNav id="settings-links" label="Settings" title={current.label}>
 			{#each sections as section (section.id)}
 				<a href={section.id === 'overview' ? '/settings' : '/settings?section=' + section.id}
 					aria-current={section === current ? 'page' : undefined}>
@@ -67,85 +71,100 @@
 					{section.label}
 				</a>
 			{/each}
-		</nav>
-
-		<div class="content">
-			<div class="heading">
-				<h2>{current.label}</h2>
-				{#if current.id === 'overview' && health?.version}
-					<span class="small muted mono">Version {health.version}</span>
-				{:else if current.id === 'config'}
-					<span class="badge">Read only</span>
-				{/if}
-			</div>
-			{#if loadError && (current.id === 'overview' || current.id === 'config')}
-				<p class="error" role="alert">{loadError}</p>
+		</ResponsiveNav>
+		<button class="logout" type="button" disabled={loggingOut} onclick={logout}>
+			<svg viewBox="0 0 24 24" aria-hidden="true">
+				<path d="M10 4H4v16h6M9 12h12m-5-5 5 5-5 5" />
+			</svg>
+			{loggingOut ? 'Signing out…' : 'Sign out'}
+		</button>
+		{#if logoutError}<p class="error small" role="alert">{logoutError}</p>{/if}
+	</div>
+	<div class="content">
+		<div class="heading">
+			<h2>{current.label}</h2>
+			{#if current.id === 'overview' && health?.version}
+				<span class="small muted mono">Version {health.version}</span>
+			{:else if current.id === 'config'}
+				<span class="badge">Read only</span>
 			{/if}
-			{#if current.id === 'overview'}
-				<HealthTiles {health} {settings} />
+		</div>
+		{#if loadError && (current.id === 'overview' || current.id === 'config')}
+			<p class="error" role="alert">{loadError}</p>
+		{/if}
+		{#if current.id === 'overview'}
+			<HealthTiles {health} {settings} />
+		{/if}
+		<!-- Keep drafts, open groups and the existing refresh timers across section changes. -->
+		<div hidden={current.id !== 'saved'}>
+			<SavedSearches />
+		</div>
+		<div hidden={current.id !== 'notifications'}>
+			<Notifications />
+		</div>
+		<div hidden={current.id !== 'config'}>
+			<p class="hint muted">
+				Edit <code class="mono">config.yml</code> or a <code class="mono">RECON_*</code>
+				environment variable, then restart Recon to apply changes.
+			</p>
+			{#if settings}
+				<div class="groups">
+					{#each allGroups(settings.config) as group (group.title)}
+						<ConfigGroup {group} config={settings.config} />
+					{/each}
+				</div>
+			{:else if !loadError}
+				<p class="muted" role="status">Loading configuration…</p>
 			{/if}
-			<!-- Keep drafts, open groups and the existing refresh timers across section changes. -->
-			<div hidden={current.id !== 'saved'}>
-				<SavedSearches />
-			</div>
-			<div hidden={current.id !== 'notifications'}>
-				<Notifications />
-			</div>
-			<div hidden={current.id !== 'config'}>
-				<p class="hint muted">
-					Edit <code class="mono">config.yml</code> or a <code class="mono">RECON_*</code>
-					environment variable, then restart Recon to apply changes.
-				</p>
-				{#if settings}
-					<div class="groups">
-						{#each allGroups(settings.config) as group (group.title)}
-							<ConfigGroup {group} config={settings.config} />
-						{/each}
-					</div>
-				{:else if !loadError}
-					<p class="muted" role="status">Loading configuration…</p>
-				{/if}
-			</div>
 		</div>
 	</div>
 </div>
 
 <style>
 	.page {
-		max-width: 1160px;
-		gap: 28px;
-	}
-	.page-head {
-		align-items: center;
-		padding-bottom: 20px;
-		border-bottom: 1px solid var(--line);
-	}
-	h1 {
-		font-size: 28px;
-		letter-spacing: -.03em;
-	}
-	.layout {
+		max-width: 1152px;
 		display: grid;
 		grid-template-columns: 220px minmax(0, 1fr);
-		gap: clamp(24px, 5vw, 72px);
+		gap: clamp(32px, 6vw, 88px);
 		align-items: start;
+		padding-top: clamp(36px, 6vh, 68px);
 	}
-	nav {
+	.sidebar {
 		position: sticky;
 		top: 24px;
-		display: grid;
-		gap: 4px;
 	}
-	a {
+	h1, h2 {
+		display: flex;
+		align-items: center;
+		min-height: 36px;
+		letter-spacing: -.035em;
+		font-weight: 600;
+	}
+	h1 {
+		font-size: 20px;
+		padding-left: 12px;
+		margin-bottom: 20px;
+	}
+	a, .logout {
 		display: flex;
 		align-items: center;
 		gap: 12px;
-		padding: 11px 14px;
+		padding: 0 12px;
+		min-height: 44px;
 		text-decoration: none;
 		color: var(--muted);
+		font: inherit;
 		font-weight: 500;
 		border-radius: 8px;
 	}
+	.logout {
+		border: none;
+		background: transparent;
+		cursor: pointer;
+		margin-top: 24px;
+		width: 100%;
+	}
+	.logout:disabled { cursor: wait; }
 	svg {
 		flex: none;
 		width: 17px;
@@ -156,7 +175,7 @@
 		stroke-linecap: round;
 		stroke-linejoin: round;
 	}
-	a:hover {
+	a:hover, .logout:hover {
 		background: var(--control);
 		color: var(--text-strong);
 	}
@@ -165,19 +184,15 @@
 		background: var(--accent-soft);
 	}
 	.heading {
-		min-height: 42px;
+		min-height: 36px;
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
 		flex-wrap: wrap;
 		gap: 8px;
-		margin-bottom: 14px;
+		margin-bottom: 20px;
 	}
-	h2 {
-		font-size: 20px;
-		font-weight: 600;
-		letter-spacing: -.02em;
-	}
+	h2 { font-size: 26px; }
 	.hint {
 		font-size: 13px;
 		margin: -6px 0 20px;
@@ -187,23 +202,41 @@
 		grid-template-columns: minmax(0, 1fr);
 		gap: 10px;
 	}
-	@media (max-width: 800px) {
-		.page, .layout { gap: 18px; }
-		.page-head { padding-bottom: 14px; }
-		.layout { grid-template-columns: minmax(0, 1fr); }
-		nav {
-			position: static;
-			grid-template-columns: repeat(2, minmax(0, 1fr));
+	@media (max-width: 980px) {
+		.page {
+			padding-top: 18px;
+			grid-template-columns: minmax(0, 1fr) auto;
+			gap: 0;
+			align-items: center;
 		}
-		a {
+		.sidebar, .content { display: contents; }
+		h1 {
+			margin: 0;
+			padding: 0;
+			font-size: 25px;
+		}
+		.logout {
+			grid-column: 2;
+			grid-row: 1;
+			margin: 0;
+			padding: 0 4px;
 			font-size: 13px;
-			padding: 10px 6px;
-			gap: 7px;
+			gap: 6px;
 		}
-		.heading { margin-bottom: 8px; }
-	}
-	@media (max-width: 350px) {
-		a { font-size: 12px; }
-		nav svg { display: none; }
+		.sidebar .error, .content > :global(:not(.heading)) { grid-column: 1 / -1; }
+		.heading {
+			grid-column: 2;
+			grid-row: 2;
+			justify-content: flex-end;
+			margin-bottom: 14px;
+			height: 44px;
+		}
+		.heading h2 { display: none; }
+		.heading span {
+			max-width: 40vw;
+			overflow: hidden;
+			white-space: nowrap;
+			text-overflow: ellipsis;
+		}
 	}
 </style>

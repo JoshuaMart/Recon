@@ -4,6 +4,7 @@
 	import { dueRenders } from '#lib/format.ts';
 	import type { Health } from '#lib/types.ts';
 	import Activity from './Activity.svelte';
+	import ResponsiveNav from './ResponsiveNav.svelte';
 	import Logo from './Logo.svelte';
 	import { refreshUnseen, unseen } from '#lib/unseen.svelte.ts';
 
@@ -61,7 +62,7 @@
 <header>
 	<div class="bar">
 		<a class="brand" href="/"><Logo /> Recon</a>
-		<nav aria-label="Main">
+		<ResponsiveNav id="main-links" label="Main">
 			{#each links as l (l.href)}
 				<a class="nav" href={l.href} aria-current={current(l) ? 'page' : undefined}>
 					{l.label}
@@ -70,7 +71,7 @@
 					{/if}
 				</a>
 			{/each}
-		</nav>
+		</ResponsiveNav>
 		{#if health}
 			<div class="status" bind:this={anchor}>
 				<button
@@ -81,7 +82,7 @@
 					onclick={() => (open = !open)}
 				>
 					<span class="dot" aria-hidden="true"></span>
-					<span>{summary}{#if queued !== null}<span class="num"> · render queue {queued}</span>{/if}</span>
+					<span>{summary}{#if queued !== null}<span class="num queue">render queue {queued}</span>{/if}</span>
 				</button>
 				{#if open}<Activity onclose={() => (open = false)} />{/if}
 			</div>
@@ -91,6 +92,8 @@
 
 <style>
 	header {
+		position: relative;
+		z-index: 40;
 		flex: none;
 		border-bottom: 1px solid var(--line);
 		background: var(--bg);
@@ -114,12 +117,6 @@
 		font-weight: 650;
 		font-size: 17px;
 		letter-spacing: -.035em;
-	}
-	nav {
-		display: flex;
-		gap: 2px;
-		flex-wrap: wrap;
-		flex: 1 1 auto;
 	}
 	.nav {
 		font-size: 13px;
@@ -153,6 +150,7 @@
 		display: inline-flex;
 		background: none;
 		border: 0;
+		min-height: 44px;
 		padding: 4px 0;
 		cursor: pointer;
 		font: inherit;
@@ -170,40 +168,29 @@
 	.health.degraded .dot {
 		color: var(--bad);
 	}
+	.queue::before { content: ' · '; }
 	@media (max-width: 980px) {
 		.bar {
-			padding: 8px 16px;
-			gap: 8px 16px;
-		}
-		.status {
-			max-width: calc(100% - 104px);
+			padding: 0 16px;
+			gap: 4px;
+			flex-wrap: nowrap;
 		}
 		.health {
 			text-align: right;
 			text-wrap: balance;
 		}
-		nav {
-			order: 1;
-			flex-basis: 100%;
-			display: grid;
-			grid-template-columns: repeat(6, auto);
-		}
 		.nav {
-			justify-content: center;
-			padding: 0 4px;
+			padding: 0 14px;
+			font-size: 14px;
 		}
 	}
-	@media (max-width: 600px) {
-		nav {
-			grid-template-columns: 1fr auto 1fr;
-		}
-		.nav {
-			font-size: 12px;
-			height: 34px;
-		}
-		.health {
+	@media (max-width: 480px) {
+		.queue {
+			display: block;
 			font-size: 11px;
+			color: var(--faint);
 		}
+		.queue::before { content: none; }
 	}
 	@media (hover: hover) {
 		.nav:hover,

@@ -1,72 +1,78 @@
-<!-- Decorative artwork only. The marks echo the two colors of the logo. -->
-<svg viewBox="-220 -240 440 480" fill="none" aria-hidden="true">
+<!-- An illustration. The marks do not report the state of the instance. -->
+<svg viewBox="-400 -400 800 800" aria-hidden="true" fill="none">
 	<defs>
-		<pattern id="grid" width="36" height="36" patternUnits="userSpaceOnUse">
-			<path d="M36 0H0V36" stroke="currentColor" stroke-opacity=".14" />
+		<pattern id="grid" width="56" height="56" patternUnits="userSpaceOnUse">
+			<path d="M56 0H0V56" stroke="currentColor" stroke-opacity=".14" />
+			<path d="M-3 0H3M0 -3V3" stroke="currentColor" stroke-opacity=".52" />
 		</pattern>
-		<linearGradient id="beam" x1="0" y1="0" x2="0.56" y2="0.82">
-			<stop stop-color="#37efab" stop-opacity="0" offset=".23" />
-			<stop stop-color="#37efab" stop-opacity=".12" offset=".75" />
-			<stop stop-color="#37efab" stop-opacity=".5" offset="1" />
-		</linearGradient>
+		<radialGradient id="glass">
+			<stop stop-color="#104737" stop-opacity=".85" />
+			<stop offset=".7" stop-color="#0a2b26" stop-opacity=".64" />
+			<stop offset="1" stop-color="#0d3a2f" stop-opacity=".46" />
+		</radialGradient>
 		<radialGradient id="light">
-			<stop stop-color="currentColor" stop-opacity=".55" />
+			<stop stop-color="currentColor" stop-opacity=".58" />
 			<stop offset="1" stop-color="currentColor" stop-opacity="0" />
 		</radialGradient>
-		<g id="coast" stroke="currentColor" stroke-width=".8">
-			{#each Array(28) as _, i}
-				<path transform="translate({-i * 4} {i * 5})"
-					d="M-390 -118Q-210 -182 -169 -113T-82 -30C-5 -19 -43 71 30 88S110 89 128 158S271 189 338 258" />
+		<g id="terrain" stroke="currentColor">
+			{#each Array(36) as _, i}
+				<path opacity={i % 5 === 0 ? .32 : .17}
+					transform="translate({-i * 6} {i * 6}) scale({1 + i * .013} {1 + i * .012})"
+					d="M-900 -420 C-610 -318 -538 -508 -440 -371 S-320 -275 -302 -175
+						S-160 -170 -196 -75 S-120 26 -68 12 C46 -21 -16 142 70 144
+						S187 181 164 247 S268 306 278 395 S426 368 450 472 S672 542 930 526" />
 			{/each}
 		</g>
 	</defs>
-	<path fill="url(#grid)" d="M-250 -280H250V280H-250Z" />
-	<g opacity=".16">
-		<use href="#coast" transform="translate(-32 35)" />
-		<use href="#coast" transform="rotate(168) translate(-70 90)" />
+	<use href="#terrain" transform="translate(-60 42)" />
+	<use href="#terrain" transform="rotate(168) translate(-74 94)" />
+	<path d="M-900 -900H900V900H-900Z" fill="url(#grid)" />
+	<g stroke="currentColor">
+		<circle r="336" stroke-dasharray="2 8" opacity=".38" />
+		<circle r="282" opacity=".32" />
+		<circle r="272" pathLength="360" stroke-dasharray=".22 .78" stroke-width="6" opacity=".48" />
+		<circle r="270" pathLength="360" stroke-dasharray=".34 4.66" stroke-width="12" opacity=".85" />
+		<circle r="256" fill="url(#glass)" opacity=".92" />
+		{#each [64,128,192] as radius}
+			<circle r={radius} opacity=".42" />
+			<circle r={radius - 32} stroke-dasharray="1 5" opacity=".38" />
+		{/each}
+		<path d="M-290 0H290M0 -290V290" opacity=".45" />
+		<path d="M-181 -181L181 181M-181 181L181 -181" stroke-dasharray="3 6" opacity=".5" />
 	</g>
-	<g transform="translate(0 16)">
-		<g stroke="currentColor">
-			<circle r="156" fill="#051918" fill-opacity=".54" stroke-opacity=".58" />
-			<circle r="166" stroke-dasharray="1 3" pathLength="720" stroke-width="5" opacity=".42" />
-			<circle r="166" stroke-dasharray="1 29" pathLength="720" stroke-width="11" opacity=".8" />
-			<circle r="117" opacity=".36" />
-			<circle r="78" opacity=".42" />
-			<circle r="39" opacity=".46" />
-			<path d="M-156 0H156M0 -156V156" opacity=".5" />
-			<path d="M-110 -110L110 110M-110 110L110 -110" stroke-dasharray="2 5" opacity=".45" />
-		</g>
-		<g fill="currentColor" text-anchor="middle" font-size="10" font-family="var(--mono)">
-			<text y="-181">N</text>
-			<text x="185" y="4">E</text>
-			<text y="192">S</text>
-			<text x="-185" y="4">W</text>
-		</g>
-		<path d="M0 0L-27 -153.6A156 156 0 0 1 135 -78Z" fill="url(#beam)" />
-		<path d="M0 0L135 -78" stroke="#78ffce" stroke-width="1.5" />
-		{#each [[0, 0], [91, -62], [-85, -47], [-53, 71], [51, 35]] as [x, y]}
-			<g transform="translate({x} {y})" color={y === 35 ? '#ffb56a' : '#58fac2'}>
-				<circle r="17" fill="url(#light)" />
-				<circle r="3.5" fill="currentColor" />
-				<circle r="9" stroke="currentColor" opacity=".6" />
-			</g>
+	<g fill="currentColor" text-anchor="middle" dominant-baseline="central" font-family="var(--mono)">
+		{#each ['N','045','E','135','S','225','W','315'] as label, i}
+			<text transform="rotate({i * 45}) translate(0 -307) rotate({i * -45})"
+				font-size={i % 2 ? 11 : 15} opacity={i % 2 ? .72 : 1}>{label}</text>
 		{/each}
 	</g>
+	<path d="M0 0L221.7 -128" stroke="#88ffdb" stroke-width="2" />
+	<g color="#94ffde">
+		<circle r="6" fill="currentColor" />
+		<circle r="15" stroke="currentColor" />
+	</g>
+	{#each [[151,-109], [-107,-65], [-174,69], [-43,173], [88,75]] as [x,y]}
+		<g transform="translate({x} {y})" color={y === 75 ? '#ffb56a' : '#58fac2'}>
+			<circle r="30" fill="url(#light)" />
+			<circle r="5" fill="currentColor" />
+			<circle r="13" stroke="currentColor" opacity=".7" />
+		</g>
+	{/each}
 </svg>
+<div class="beam" aria-hidden="true"></div>
 
 <style>
 	svg {
-		position: absolute;
-		inset: 0;
+		display: block;
 		width: 100%;
 		height: 100%;
-		color: #50cdab;
+		overflow: visible;
+		color: #4fc4a5;
 	}
-	@media (max-width: 760px) {
-		svg {
-			inset: -103px -46px auto auto;
-			width: 300px;
-			height: 328px;
-		}
+	.beam {
+		position: absolute;
+		inset: 18%;
+		border-radius: 50%;
+		background: conic-gradient(from 330deg, transparent, #39ffb024 56deg, #40ffb982 90deg, transparent 90deg);
 	}
 </style>
