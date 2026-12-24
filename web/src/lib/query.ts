@@ -76,3 +76,73 @@ export function quote(s: string): string {
 	}
 	return s;
 }
+
+/** What a filter holds in a query: the values kept, any of which matches, and
+ * the values left out. */
+export interface Picked {
+	include: string[];
+	exclude: string[];
+}
+
+/** The values of a piece that only lists plain ones for this field. Null for
+ * another field, and for what a filter cannot show: a comparison, a range, an
+ * expression, a version. */
+function plain(piece: string, field: string): { not: boolean; values: string[] } | null {
+	const head = piece.match(/^(-|NOT\s+)?(\w+):/);
+	if (!head || head[2].toLowerCase() !== field) return null;
+	const values: string[] = [];
+	const value = /(?:"((?:\\[^]|[^"\\])*)"|([^\s,()"@<>/][^\s,()"@]*))(,|$)/y;
+	value.lastIndex = head[0].length;
+	for (;;) {
+		const m = value.exec(piece);
+		if (!m || m[2]?.includes('..')) return null;
+		values.push(m[1] === undefined ? m[2] : m[1].replace(/\\([^])/g, '$1'));
+		if (!m[3]) return { not: !!head[1], values };
+	}
+}
+
+/** The pieces a filter stands for, and what they hold. Of two kept lists on one
+ * field, which must both match, it takes the first: the other stays a term. */
+function held(ps: string[], field: string): Picked & { at: Set<number> } {
+	const out = { include: [] as string[], exclude: [] as string[], at: new Set<number>() };
+	ps.forEach((piece, i) => {
+		const t = plain(piece, field);
+		if (!t || (!t.not && out.include.length)) return;
+		out[t.not ? 'exclude' : 'include'].push(...t.values);
+		out.at.add(i);
+	});
+	return out;
+}
+
+export function picked(q: string, field: string): Picked {
+	const { include, exclude } = held(terms(q), field);
+	return { include, exclude };
+}
+
+/** The query without what the filter on this field holds. */
+export function clear(q: string, field: string): string {
+	const ps = terms(q);
+	const { at } = held(ps, field);
+	return ps.filter((_, i) => !at.has(i)).join(' ');
+}
+
+export const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+/** The query with a value kept, left out, or neither, by the filter on its field. */
+export function choose(q: string, field: string, value: string, to: 'include' | 'exclude' | 'none'): string {
+	const now = picked(q, field);
+	const include = now.include.filter((v) => !same(v, value));
+	const exclude = now.exclude.filter((v) => !same(v, value));
+	if (to !== 'none') (to === 'include' ? include : exclude).push(value);
+	let out = clear(q, field);
+	if (include.length) out = toggle(out, `${field}:${include.map(quote).join(',')}`);
+	if (exclude.length) out = toggle(out, `-${field}:${exclude.map(quote).join(',')}`);
+	return out;
+}
+
+/** The terms no filter shows, with their place for without. */
+export function others(q: string, fields: string[]): { text: string; index: number }[] {
+	const ps = terms(q);
+	const shown = fields.map((f) => held(ps, f).at);
+	return ps.map((text, index) => ({ text, index })).filter(({ index }) => !shown.some((at) => at.has(index)));
+}

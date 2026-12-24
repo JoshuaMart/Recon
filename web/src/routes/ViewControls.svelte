@@ -19,6 +19,7 @@
 	<p class="num count" aria-live="polite">
 		{#if loading}Searching…{:else if found}<strong>{found}</strong> {view}{/if}
 	</p>
+	<div class="right">
 	<div role="group" aria-label="View" class="seg-group">
 		<button class="seg" type="button" aria-pressed={view === 'services'} onclick={() => nav({ view: 'services' })}>Services</button>
 		<button class="seg" type="button" aria-pressed={view === 'hosts'} onclick={() => nav({ view: 'hosts' })}>Hosts</button>
@@ -41,14 +42,18 @@
 			>
 		</button>
 	</div>
+	</div>
 </div>
 
 <style>
-	.controls {
+	.controls,
+	.right {
 		display: flex;
-		gap: 12px;
+		gap: 10px;
 		align-items: center;
-		flex-wrap: wrap;
+	}
+	.controls {
+		justify-content: space-between;
 	}
 	.count {
 		margin: 0;

@@ -31,7 +31,8 @@
 		overflow-y: auto;
 		scrollbar-gutter: stable;
 	}
-	main.login { scrollbar-gutter: auto; }
+	/* Neither scrolls here: the results of a search scroll on their own. */
+	main.login, main:has(> :global(.search)) { scrollbar-gutter: auto; }
 	@media (max-width: 720px) {
 		main { scrollbar-gutter: auto; }
 	}

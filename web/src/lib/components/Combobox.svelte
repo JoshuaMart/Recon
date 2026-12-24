@@ -12,8 +12,7 @@
 		label,
 		placeholder = 'Any',
 		id,
-		onpick,
-		full = false
+		onpick
 	}: {
 		options: Option[];
 		value?: string;
@@ -23,7 +22,6 @@
 		// With onpick the field is an action, not a filter: a pick is handed
 		// over and the field empties.
 		onpick?: (o: Option) => void;
-		full?: boolean;
 	} = $props();
 
 	let text = $state('');
@@ -86,7 +84,7 @@
 	}
 </script>
 
-<div class="combo" class:full>
+<div class="combo">
 	<label for={id} class="sr-only">{label}</label>
 	<input
 		{id}
@@ -150,9 +148,6 @@
 		position: relative;
 		width: 280px;
 		max-width: 100%;
-	}
-	.combo.full {
-		width: 100%;
 	}
 	input {
 		width: 100%;

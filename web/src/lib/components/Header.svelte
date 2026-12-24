@@ -17,6 +17,8 @@
 		{ href: '/settings', label: 'Settings' }
 	];
 
+	const fresh = $derived(unseen.count > 0 ? unseen.count + (unseen.capped ? '+' : '') : '');
+
 	let health = $state<Health | null>(null);
 	let open = $state(false);
 	let anchor = $state<HTMLElement>();
@@ -62,12 +64,12 @@
 <header>
 	<div class="bar">
 		<a class="brand" href="/"><Logo /> Recon</a>
-		<ResponsiveNav id="main-links" label="Main">
+		<ResponsiveNav id="main-links" label="Main" badge={fresh} badgeLabel="{fresh} unseen changes">
 			{#each links as l (l.href)}
 				<a class="nav" href={l.href} aria-current={current(l) ? 'page' : undefined}>
 					{l.label}
-					{#if l.href === '/changes' && unseen.count > 0}
-						<span class="count num" aria-label="{unseen.count}{unseen.capped ? ' or more' : ''} unseen">{unseen.count}{unseen.capped ? '+' : ''}</span>
+					{#if l.href === '/changes' && fresh}
+						<span class="count num" aria-label="{unseen.count}{unseen.capped ? ' or more' : ''} unseen">{fresh}</span>
 					{/if}
 				</a>
 			{/each}
@@ -99,7 +101,7 @@
 		background: var(--bg);
 	}
 	.bar {
-		max-width: 1440px;
+		max-width: 1920px;
 		margin: 0 auto;
 		padding: 0 24px;
 		min-height: 56px;

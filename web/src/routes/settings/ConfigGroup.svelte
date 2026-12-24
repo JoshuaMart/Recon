@@ -2,7 +2,7 @@
 	import { type Config, get, goDuration, type Group } from '#lib/config.ts';
 	import { label } from '#lib/format.ts';
 
-	let { group, config }: { group: Group; config: Config } = $props();
+	let { group, config, open = $bindable() }: { group: Group; config: Config; open: boolean } = $props();
 
 	interface Origin {
 		name: string;
@@ -16,7 +16,7 @@
 		[o.server && `server ${o.server}`, o.title && `title ${o.title}`, o.statuses?.length && o.statuses.join(', ')].filter(Boolean).join(' · ');
 </script>
 
-<details class="group">
+<details class="group" bind:open>
 	<summary class="title">
 		<span>{group.title}</span>
 		<svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
@@ -84,7 +84,6 @@
 		list-style: none;
 	}
 	.title::-webkit-details-marker { display: none; }
-	.title:hover { background: var(--control); }
 	.title svg { color: var(--muted); }
 	.group[open] .title svg { transform: rotate(180deg); }
 	dl {
@@ -95,7 +94,7 @@
 	}
 	.row {
 		display: grid;
-		grid-template-columns: minmax(140px, 0.9fr) 1.1fr;
+		grid-template-columns: minmax(140px, 1.15fr) 1fr;
 		gap: 4px 16px;
 		padding: 9px 0;
 		border-top: 1px solid var(--line-soft);
@@ -149,6 +148,9 @@
 	.origins li {
 		display: flex;
 		flex-direction: column;
+	}
+	@media (hover: hover) {
+		.title:hover { background: var(--control); }
 	}
 	@media (max-width: 520px) {
 		.row {

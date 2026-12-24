@@ -1,7 +1,7 @@
 // @ts-nocheck: run by node --test, whose types are not a dependency.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { correct, isTerm, quote, terms, toggle, without } from './query.ts';
+import { choose, clear, correct, isTerm, others, picked, quote, terms, toggle, without } from './query.ts';
 
 test('a query is cut into its terms', () => {
 	for (const [q, want] of [
@@ -59,4 +59,40 @@ test('a literal is quoted as the server prints it', () => {
 	]) {
 		assert.equal(quote(s), want, s);
 	}
+});
+
+test('two values of one filter are alternatives, not two demands', () => {
+	const q = choose('status:2xx title:*admin*', 'status', '4xx', 'include');
+	assert.equal(q, 'title:*admin* status:2xx,4xx');
+	assert.deepEqual(picked(q, 'status'), { include: ['2xx', '4xx'], exclude: [] });
+	assert.equal(choose(q, 'status', '2XX', 'none'), 'title:*admin* status:4xx');
+	assert.equal(clear(q, 'status'), 'title:*admin*');
+});
+
+test('a value is kept or left out, never both', () => {
+	assert.equal(choose('cdn:cloudflare,fastly', 'cdn', 'cloudflare', 'exclude'), 'cdn:fastly -cdn:cloudflare');
+	assert.equal(choose('-cdn:a NOT cdn:b', 'cdn', 'c', 'exclude'), '-cdn:a,b,c');
+	assert.equal(choose('-cdn:a', 'cdn', 'a', 'include'), 'cdn:a');
+});
+
+test('a filter reads back the values it quoted', () => {
+	for (const name of ['Acme, Inc.', 'a "b" \\c', '1..2', 'x@y']) {
+		assert.deepEqual(picked(choose('', 'program', name, 'include'), 'program').include, [name], name);
+	}
+});
+
+test('a filter leaves alone what it cannot show', () => {
+	for (const q of ['status:>400', 'status:400..499', 'tech:nginx@1.24', 'tech:/ng.*/', 'status:2xx OR port:80', '(tech:a OR tech:b)', 'tech:a,b@1']) {
+		assert.deepEqual(picked(q, q.startsWith('status') ? 'status' : 'tech'), { include: [], exclude: [] }, q);
+	}
+	assert.equal(choose('status:2xx OR port:80', 'status', '4xx', 'include'), '(status:2xx OR port:80) status:4xx');
+});
+
+test('what no filter shows stays a term, with its place in the query', () => {
+	const q = 'tech:nginx title:x tech:php -tech:apache';
+	assert.deepEqual(others(q, ['tech']), [
+		{ text: 'title:x', index: 1 },
+		{ text: 'tech:php', index: 2 }
+	]);
+	assert.deepEqual(picked(q, 'tech'), { include: ['nginx'], exclude: ['apache'] });
 });

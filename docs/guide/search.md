@@ -182,10 +182,21 @@ term only a service has: `-tech:nginx status:200`.
 
 ## Facets
 
-Beside the results, the most frequent values of the current result: technologies, status classes, ports,
-CDN, lifecycle, triage, at most 20 each. A click adds the term, a second one removes it. Programs are
-picked from a list. A query with a top level `OR` is put in parentheses first, so the added term narrows all of
-it.
+The filters above the results list the most frequent values of the current result, at most 20 each: programs,
+status classes, technologies, ports, CDN, lifecycle and triage. They write the query for you.
+
+| Action | Writes |
+|---|---|
+| Pick two values of one filter | `status:2xx,4xx`, either matches |
+| Exclude a value | `-cdn:cloudflare` |
+| Use two filters | `status:2xx port:8443`, both must match |
+| Type a value that is not listed | `tech:drupal*`, for programs, technologies, ports and CDN |
+
+- A filter in use still lists its other values, counted as if it were not set.
+- A filter shows plain values only. Anything else, such as `status:>400` or `tech:nginx@1.24`, is a removable term
+  beside the filters.
+- To ask for two technologies on one asset, type both terms: `tech:nginx tech:php`.
+- A query with a top level `OR` is put in parentheses first, so what a filter adds narrows all of it.
 
 ## Pivots
 
@@ -227,7 +238,7 @@ is never more than a `candidate`.
 An unknown field, a bad value or a syntax error is an error that names what is wrong, and suggests the
 closest field. It is never an empty result, which would read as an empty inventory.
 
-The **Fields** panel under the search box lists every field the server accepts.
+The **Fields** button of the search box lists every field the server accepts.
 [The API](api.md) serves the same list.
 
 Under the hood: [Search](../agents/search.md)

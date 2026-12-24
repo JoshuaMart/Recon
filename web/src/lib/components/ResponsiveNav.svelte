@@ -2,10 +2,13 @@
 	import { afterNavigate } from '$app/navigation';
 	import type { Snippet } from 'svelte';
 
-	let { id, label, title, children }: {
+	let { id, label, title, badge = '', badgeLabel = '', children }: {
 		id: string;
 		label: string;
 		title?: string;
+		/** What the closed menu hides and must still say, and how it reads aloud. */
+		badge?: string;
+		badgeLabel?: string;
 		children: Snippet;
 	} = $props();
 
@@ -31,7 +34,7 @@
 
 <nav bind:this={root} aria-label={label} class:local={title !== undefined}>
 	<button type="button" bind:this={trigger} aria-controls={id} aria-expanded={open}
-		aria-label={title ? label + ' section, ' + title : label + ' navigation'}
+		aria-label={title ? label + ' section, ' + title : label + ' navigation' + (badge ? ', ' + badgeLabel : '')}
 		onclick={() => (open = !open)}>
 		{#if title}
 			{title}
@@ -40,6 +43,7 @@
 			<svg viewBox="0 0 20 20" aria-hidden="true">
 				<path d={open ? 'M4 4l12 12M4 16L16 4' : 'M2 5h16M2 10h16M2 15h16'} />
 			</svg>
+			{#if badge && !open}<span class="badge info num" aria-hidden="true">{badge}</span>{/if}
 		{/if}
 	</button>
 	<div {id} class:open>{@render children()}</div>
@@ -70,9 +74,18 @@
 		border-radius: 8px;
 		min-width: 44px;
 		height: 44px;
-		padding: 0;
+		padding: 0 12px;
 	}
-	button:hover, button[aria-expanded='true'] { color: var(--accent-text); }
+	button[aria-expanded='true'] { color: var(--accent-text); }
+	.badge {
+		padding: 0 6px;
+		border-radius: 999px;
+		font-size: 11px;
+		font-weight: 600;
+	}
+	@media (hover: hover) {
+		button:hover { color: var(--accent-text); }
+	}
 	svg {
 		width: 20px;
 		height: 20px;
@@ -81,6 +94,7 @@
 		stroke-linecap: round;
 		fill: none;
 	}
+	.local button { padding: 0; }
 	.local svg { color: var(--muted); }
 	@media (max-width: 980px) {
 		nav:not(.local) { position: static; }

@@ -17,6 +17,17 @@
 	let loggingOut = $state(false);
 	let logoutError = $state('');
 
+	// Read at a glance where there is room, folded where it would be a long scroll.
+	const wide = matchMedia('(min-width: 981px)').matches;
+	let opened = $state<Record<string, boolean>>({});
+	const configGroups = $derived(settings ? allGroups(settings.config) : []);
+	const allOpen = $derived(configGroups.every((g) => opened[g.title] ?? wide));
+
+	function toggleAll() {
+		const to = !allOpen;
+		for (const g of configGroups) opened[g.title] = to;
+	}
+
 	const sections = [
 		{ id: 'overview', label: 'Overview', icon: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z' },
 		{ id: 'saved', label: 'Saved searches', icon: 'M5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16l-7-5z' },
@@ -71,13 +82,13 @@
 					{section.label}
 				</a>
 			{/each}
+			<button class="logout" type="button" disabled={loggingOut} onclick={logout}>
+				<svg viewBox="0 0 24 24" aria-hidden="true">
+					<path d="M10 4H4v16h6M9 12h12m-5-5 5 5-5 5" />
+				</svg>
+				{loggingOut ? 'Signing out…' : 'Sign out'}
+			</button>
 		</ResponsiveNav>
-		<button class="logout" type="button" disabled={loggingOut} onclick={logout}>
-			<svg viewBox="0 0 24 24" aria-hidden="true">
-				<path d="M10 4H4v16h6M9 12h12m-5-5 5 5-5 5" />
-			</svg>
-			{loggingOut ? 'Signing out…' : 'Sign out'}
-		</button>
 		{#if logoutError}<p class="error small" role="alert">{logoutError}</p>{/if}
 	</div>
 	<div class="content">
@@ -86,7 +97,12 @@
 			{#if current.id === 'overview' && health?.version}
 				<span class="small muted mono">Version {health.version}</span>
 			{:else if current.id === 'config'}
-				<span class="badge">Read only</span>
+				<span class="tools">
+					<span class="badge">Read only</span>
+					{#if settings}
+						<button class="btn btn-sm" type="button" onclick={toggleAll}>{allOpen ? 'Collapse all' : 'Expand all'}</button>
+					{/if}
+				</span>
 			{/if}
 		</div>
 		{#if loadError && (current.id === 'overview' || current.id === 'config')}
@@ -109,8 +125,8 @@
 			</p>
 			{#if settings}
 				<div class="groups">
-					{#each allGroups(settings.config) as group (group.title)}
-						<ConfigGroup {group} config={settings.config} />
+					{#each configGroups as group (group.title)}
+						<ConfigGroup {group} config={settings.config} bind:open={() => opened[group.title] ?? wide, (v) => (opened[group.title] = v)} />
 					{/each}
 				</div>
 			{:else if !loadError}
@@ -161,7 +177,7 @@
 		border: none;
 		background: transparent;
 		cursor: pointer;
-		margin-top: 24px;
+		margin-top: 20px;
 		width: 100%;
 	}
 	.logout:disabled { cursor: wait; }
@@ -175,9 +191,11 @@
 		stroke-linecap: round;
 		stroke-linejoin: round;
 	}
-	a:hover, .logout:hover {
-		background: var(--control);
-		color: var(--text-strong);
+	@media (hover: hover) {
+		a:hover, .logout:hover {
+			background: var(--control);
+			color: var(--text-strong);
+		}
 	}
 	a[aria-current] {
 		color: var(--accent-text);
@@ -193,14 +211,20 @@
 		margin-bottom: 20px;
 	}
 	h2 { font-size: 26px; }
+	.tools {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+	}
 	.hint {
 		font-size: 13px;
 		margin: -6px 0 20px;
 	}
 	.groups {
 		display: grid;
-		grid-template-columns: minmax(0, 1fr);
-		gap: 10px;
+		grid-template-columns: repeat(auto-fit, minmax(min(360px, 100%), 1fr));
+		align-items: start;
+		gap: 12px;
 	}
 	@media (max-width: 980px) {
 		.page {
@@ -211,18 +235,12 @@
 		}
 		.sidebar, .content { display: contents; }
 		h1 {
+			grid-column: 1 / -1;
 			margin: 0;
 			padding: 0;
 			font-size: 25px;
 		}
-		.logout {
-			grid-column: 2;
-			grid-row: 1;
-			margin: 0;
-			padding: 0 4px;
-			font-size: 13px;
-			gap: 6px;
-		}
+		.logout { margin-top: 6px; }
 		.sidebar .error, .content > :global(:not(.heading)) { grid-column: 1 / -1; }
 		.heading {
 			grid-column: 2;
@@ -232,7 +250,7 @@
 			height: 44px;
 		}
 		.heading h2 { display: none; }
-		.heading span {
+		.heading > .mono {
 			max-width: 40vw;
 			overflow: hidden;
 			white-space: nowrap;

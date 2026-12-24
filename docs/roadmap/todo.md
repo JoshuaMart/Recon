@@ -32,7 +32,7 @@ file it is in.
 
 | Area | Nothing checks |
 |---|---|
-| Interface | the screens, including keyboard focus in the mobile menus, returning to a Settings section after sign-in and keeping a rename across sections. Only the helpers of `src/lib` have automated tests |
+| Interface | the screens, including keyboard focus in the mobile menus and the filters, returning to a Settings section after sign-in and keeping a rename across sections. Only the helpers of `src/lib` have automated tests |
 | Ingestion | two reports at once on the same program |
 | Lifecycle | a render and a report settling one service at once |
 | Runs | a process that dies between the start of a job and its record |

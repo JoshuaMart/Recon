@@ -108,7 +108,7 @@
 		position: absolute;
 		z-index: -1;
 		inset: 0;
-		background: linear-gradient(90deg, transparent 42%, #0c1012 57%);
+		background: linear-gradient(90deg, transparent 42%, var(--bg) 57%);
 	}
 	form {
 		grid-column: 2;
@@ -167,8 +167,7 @@
 		width: 100%;
 		height: 50px;
 		padding: 0 48px 0 46px;
-		background: #11191b;
-		border-color: #617175;
+		border-color: color-mix(in oklch, var(--faint) 70%, var(--bg));
 		border-radius: 10px;
 		font-size: 16px;
 	}
@@ -190,7 +189,6 @@
 		border: none;
 		border-radius: 6px;
 	}
-	.reveal:hover { color: var(--text-strong); }
 	.btn {
 		margin-top: 20px;
 		justify-content: center;
@@ -201,8 +199,6 @@
 		font-weight: 600;
 		background: var(--accent-hover);
 	}
-	.btn:disabled { opacity: .8; }
-	.btn:not(:disabled):hover { background: var(--accent-text); }
 	.session {
 		display: flex;
 		align-items: center;
@@ -216,6 +212,10 @@
 		width: 15px;
 		height: 15px;
 	}
+	@media (hover: hover) {
+		.reveal:hover { color: var(--text-strong); }
+		.btn:not(:disabled):hover { background: var(--accent-text); }
+	}
 	@media (max-width: 820px) {
 		.wrap {
 			grid-template-columns: minmax(0, 1fr);
@@ -228,7 +228,7 @@
 			top: 9svh;
 		}
 		.wrap::after {
-			background: linear-gradient(transparent 6svh, #0c1012 min(32svh, 400px));
+			background: linear-gradient(transparent 6svh, var(--bg) min(32svh, 400px));
 		}
 		form {
 			grid-column: 1;
@@ -239,7 +239,7 @@
 		h1 { font-size: 32px; }
 	}
 	@media (max-width: 820px) and (max-height: 620px) {
-		.wrap { padding-block: 24px; background: #0c1012; }
+		.wrap { padding-block: 24px; background: var(--bg); }
 		.art { display: none; }
 		.brand { margin-bottom: 16px; }
 		label { margin-top: 18px; }
