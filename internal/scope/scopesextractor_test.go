@@ -40,7 +40,7 @@ func TestClientRefusesWhatCannotBeTrusted(t *testing.T) {
 		body   string
 		want   string
 	}{
-		"count mismatch": {200, `{"scopes":[],"count":3}`, "does not match"},
+		"count mismatch": {200, `{"scopes":[],"count":3}`, "count 3 does not match 0"},
 		"no count":       {200, `{"scopes":[]}`, "does not match"},
 		"server error":   {500, `boom`, "500"},
 		"not json":       {200, `<html>`, "decode"},

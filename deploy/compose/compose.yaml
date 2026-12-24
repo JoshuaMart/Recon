@@ -1,6 +1,7 @@
-# The whole stack. From the repository root: make up
+# The local stack, reachable from this machine only. From the repository root: make up
 #
-# FastRecon is not a service here: a runner starts it per run.
+# compose.prod.yaml is the production one, a complete file too: a change to a service goes
+# in both.
 
 name: recon
 

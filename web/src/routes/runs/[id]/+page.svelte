@@ -7,13 +7,24 @@
 	const id = $derived(page.params.id ?? '');
 	let run = $state<Run | null>(null);
 	let error = $state('');
+	// The activity panel leads from one run to another: only the last one is shown.
+	let ticket = 0;
 
 	$effect(() => {
-		api
-			.get<Run>(`/api/runs/${id}`)
-			.then((r) => (run = r))
-			.catch((e) => (error = e instanceof ApiError && e.status === 404 ? 'No run has this id.' : String(e)));
+		load(id);
 	});
+
+	async function load(runID: string) {
+		const t = ++ticket;
+		error = '';
+		try {
+			const r = await api.get<Run>(`/api/runs/${runID}`);
+			if (t === ticket) run = r;
+		} catch (e) {
+			if (t !== ticket) return;
+			error = e instanceof ApiError && e.status === 404 ? 'No run has this id.' : String(e);
+		}
+	}
 
 	/** What each source answered: a list, whose entries leave out what they have not. */
 	const sources = $derived((run?.report?.sources ?? []) as ({ name: string } & Record<string, unknown>)[]);
@@ -114,6 +125,6 @@
 		max-height: 480px;
 	}
 	.small {
-		font-size: 12px;
+		margin: 1em 0;
 	}
 </style>

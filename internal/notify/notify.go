@@ -53,7 +53,7 @@ type Event struct {
 // Enqueue records an event, in the caller's transaction: the notification is
 // written with what caused it, or not at all.
 func Enqueue(ctx context.Context, q *sqlcgen.Queries, e Event, now time.Time) error {
-	n := max(e.Count, len(e.Items))
+	n := int32(max(e.Count, len(e.Items))) //nolint:gosec // a count of assets
 	items := e.Items
 	if items == nil {
 		items = []string{}
@@ -62,7 +62,7 @@ func Enqueue(ctx context.Context, q *sqlcgen.Queries, e Event, now time.Time) er
 		id, err := q.OpenNotification(ctx, sqlcgen.OpenNotificationParams{GroupKey: e.Group, Now: now})
 		switch {
 		case err == nil:
-			return q.AppendNotification(ctx, sqlcgen.AppendNotificationParams{ID: id, Items: items, Cap: MaxItems, N: int32(n), Title: e.Title}) //nolint:gosec // a count of assets
+			return q.AppendNotification(ctx, sqlcgen.AppendNotificationParams{ID: id, Items: items, Cap: MaxItems, N: n, Title: e.Title})
 		case !errors.Is(err, pgx.ErrNoRows):
 			return err
 		}
@@ -72,7 +72,7 @@ func Enqueue(ctx context.Context, q *sqlcgen.Queries, e Event, now time.Time) er
 		link = &e.Link
 	}
 	return q.InsertNotification(ctx, sqlcgen.InsertNotificationParams{
-		Kind: e.Kind, GroupKey: e.Group, Title: e.Title, Items: items, Cap: MaxItems, N: int32(n), //nolint:gosec // a count of assets
+		Kind: e.Kind, GroupKey: e.Group, Title: e.Title, Items: items, Cap: MaxItems, N: n,
 		Link: link, Now: now, Due: now.Add(e.Window),
 	})
 }
@@ -96,7 +96,11 @@ func Compose(n sqlcgen.Notification) Message {
 	}
 	switch n.Kind {
 	case KindSavedSearch:
-		m.Title = fmt.Sprintf("saved search %q: %d new match%s", n.Title, n.Total, plural(int(n.Total), "es"))
+		matches := "matches"
+		if n.Total == 1 {
+			matches = "match"
+		}
+		m.Title = fmt.Sprintf("saved search %q: %d new %s", n.Title, n.Total, matches)
 	case KindCTLive:
 		if n.Total == 1 {
 			m.Title = n.Title + ": a service is live on a name from a certificate"
@@ -120,13 +124,6 @@ func Compose(n sqlcgen.Notification) Message {
 	}
 	m.Text = b.String()
 	return m
-}
-
-func plural(n int, suffix string) string {
-	if n == 1 {
-		return ""
-	}
-	return suffix
 }
 
 // Count formats a number with a space between thousands: 1 204.

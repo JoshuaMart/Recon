@@ -17,7 +17,7 @@ export function ago(iso: string | null | undefined, now = Date.now()): string {
 	for (const [n, unit] of units) {
 		if (d < n) {
 			const v = Math.round(d);
-			const s = `${v} ${unit}${v === 1 ? '' : 's'}`;
+			const s = `${v} ${plural(v, unit)}`;
 			return future ? `in ${s}` : `${s} ago`;
 		}
 		d /= n;
@@ -55,6 +55,14 @@ export function duration(from: string | null, to: string | null): string {
 	if (s < 3600) return `${Math.floor(s / 60)}m ${s % 60}s`;
 	return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`;
 }
+
+/** A name after its number: "s" unless there is exactly one. */
+export const plural = (n: number, name: string) => (n === 1 ? name : name + 's');
+
+export const capitalize = (s: string) => s.replace(/^./, (c) => c.toUpperCase());
+
+/** The renders due, whatever their priority. */
+export const dueRenders = (queue: Record<string, number>) => Object.values(queue).reduce((a, b) => a + b, 0);
 
 /** The badge tone of an HTTP status. */
 export function statusTone(code: number | null): string {

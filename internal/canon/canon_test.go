@@ -5,17 +5,20 @@ import "testing"
 func TestFQDN(t *testing.T) {
 	for in, want := range map[string]string{
 		"API.Target.COM.":   "api.target.com",
-		" api.target.com ":  "api.target.com",
+		" api.target.com ":  "api.target.com", //nolint:gocritic // the spaces are the case
 		"_dmarc.target.com": "_dmarc.target.com",
 		"bücher.example":    "xn--bcher-kva.example",
 		"a-b.c-d.example":   "a-b.c-d.example",
+		// Hyphens in the third and fourth places are legal in the DNS, and in use.
+		"r3---sn-abc.example": "r3---sn-abc.example",
+		"ab--cd.example":      "ab--cd.example",
 	} {
 		got, err := FQDN(in)
 		if err != nil || got != want {
 			t.Errorf("FQDN(%q) = %q, %v; want %q", in, got, err, want)
 		}
 	}
-	for _, in := range []string{"", "localhost", "1.2.3.4", "[2606:4700::1]", "-a.example", "a..example", "a b.example", "*.example.com"} {
+	for _, in := range []string{"", "localhost", "1.2.3.4", "[2606:4700::1]", "-a.example", "a..example", "a b.example", "*.example.com", "192.168.1.1-192.168.1.50", "1.2.3"} {
 		if got, err := FQDN(in); err == nil {
 			t.Errorf("FQDN(%q) = %q, want an error", in, got)
 		}
@@ -69,9 +72,27 @@ func TestURL(t *testing.T) {
 			t.Errorf("URL(%q) = %q, %v; want %q", in, got, err, want)
 		}
 	}
-	for _, in := range []string{"ftp://target.com/", "target.com/app", "https://user:pw@target.com/", "https://target.com:99999/", "https://target.com/%zz"} {
+	for _, in := range []string{"ftp://target.com/", "target.com/app", "https://user:pw@target.com/", "https://target.com:99999/", "https://target.com/%zz", "https://[fe80::1%25eth0]/"} {
 		if got, err := URL(in); err == nil {
 			t.Errorf("URL(%q) = %q, want an error", in, got)
+		}
+	}
+}
+
+func TestEndpoint(t *testing.T) {
+	for in, want := range map[string]struct {
+		scheme, host string
+		port         int
+	}{
+		"https://a.com/x":           {"https", "a.com", 443},
+		"http://a.com/":             {"http", "a.com", 80},
+		"https://a.com:8443/":       {"https", "a.com", 8443},
+		"https://[2606:4700::1]/":   {"https", "2606:4700::1", 443},
+		"https://[2606:4700::1]:8/": {"https", "2606:4700::1", 8},
+	} {
+		scheme, host, port, err := Endpoint(in)
+		if err != nil || scheme != want.scheme || host != want.host || port != want.port {
+			t.Errorf("Endpoint(%q) = %q %q %d, %v", in, scheme, host, port, err)
 		}
 	}
 }

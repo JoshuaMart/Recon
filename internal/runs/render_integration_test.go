@@ -29,13 +29,12 @@ type fakeScanner struct {
 	version string
 }
 
-func (f *fakeScanner) Scan(_ context.Context, url string) (*fingerprint.Result, []byte, error) {
+func (f *fakeScanner) Scan(_ context.Context, url string) (*fingerprint.Result, error) {
 	f.mu.Lock()
 	f.urls = append(f.urls, url)
 	fn := f.result
 	f.mu.Unlock()
-	r, err := fn(url)
-	return r, nil, err
+	return fn(url)
 }
 
 func (f *fakeScanner) Health(context.Context) (string, error) {
@@ -311,6 +310,47 @@ func TestAPageTheRendererFailsOnDoesNotStopTheOthers(t *testing.T) {
 	}
 	if n := count(t, r, `SELECT count(*) FROM observation WHERE layer = 'fingerprint' AND outcome = 'error'`); n != 0 {
 		t.Error("a fault of the renderer was observed on the target")
+	}
+}
+
+// Only failures in a row accuse the page: a target that did not answer in
+// between was measured, and starts the count over.
+func TestAnUnreachableTargetEndsARowOfFaults(t *testing.T) {
+	ctx := context.Background()
+	r := renderSetup(t)
+	fault := errors.New("fingerprinter: 502 Bad Gateway")
+	answers := []error{fault, fault, fingerprint.ErrUnreachable, fault}
+	r.scanner.result = func(string) (*fingerprint.Result, error) {
+		err := answers[0]
+		answers = answers[1:]
+		return nil, err
+	}
+	if _, err := r.st.Pool.Exec(ctx, `UPDATE asset_current SET next_render_at = NULL WHERE key <> 'api.example.com:443/tcp'`); err != nil {
+		t.Fatal(err)
+	}
+	for len(answers) > 0 {
+		if err := r.disp.Pass(ctx); err != nil {
+			t.Fatal(err)
+		}
+		for r.disp.Status().InFlight > 0 {
+			time.Sleep(5 * time.Millisecond)
+		}
+		r.clock.set(r.clock.now().Add(7 * time.Hour))
+	}
+	if s := current(t, r.st, r.program.ID, "service", "api.example.com:443/tcp"); s.RenderFailures != 1 {
+		t.Errorf("%d failures counted, want the unreachable one: the last fault was the first of its row", s.RenderFailures)
+	}
+}
+
+// What the database refuses while the renderer is asked for its version is a
+// fault to report, not a renderer that is down.
+func TestAFaultReadingTheVersionIsReported(t *testing.T) {
+	r := renderSetup(t)
+	if _, err := r.st.Pool.Exec(context.Background(), `ALTER TABLE render_state RENAME TO render_state_gone`); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.disp.Pass(context.Background()); err == nil {
+		t.Error("the pass said nothing")
 	}
 }
 

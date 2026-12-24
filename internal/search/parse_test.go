@@ -1,6 +1,9 @@
 package search
 
-import "testing"
+import (
+	"errors"
+	"testing"
+)
 
 func TestParsePrintsBack(t *testing.T) {
 	for in, want := range map[string]string{
@@ -100,5 +103,55 @@ func TestRegexWithAnEscapedSlash(t *testing.T) {
 	}
 	if n.String() != `final_url:/\/admin\// status:200` {
 		t.Errorf("prints %q", n.String())
+	}
+}
+
+// A letter whose encoding holds a byte that is a space in Latin-1 (à, Å) is a
+// letter: read byte by byte, it cut the value in two.
+func TestAccentedLettersAreNotSpaces(t *testing.T) {
+	for in, want := range map[string]string{
+		"title:*voilà* status:200":      "title:*voilà* status:200",
+		"title:Åre":                     "title:Åre",
+		"title:a\u00a0port:80":          "title:a port:80", // a space that does not break is still one
+		"title:\"a\u00a0b\"":            "title:\"a\u00a0b\"",
+		"title:\"a\nb\"":                "title:\"a\nb\"",
+		"(title:x OR\u00a0title:y) a:1": "(title:x OR title:y) a:1",
+	} {
+		n, err := Parse(in)
+		if err != nil {
+			t.Errorf("Parse(%q): %v", in, err)
+			continue
+		}
+		if n.String() != want {
+			t.Errorf("Parse(%q) prints %q, want %q", in, n.String(), want)
+		}
+	}
+}
+
+// PostgreSQL refuses both in a text: they are the query's fault, not ours.
+func TestTextPostgreSQLCannotHoldIsRefused(t *testing.T) {
+	for _, in := range []string{"title:a\x00b", "title:\"\xff\""} {
+		var se *SyntaxError
+		if _, err := Parse(in); !errors.As(err, &se) {
+			t.Errorf("Parse(%q) = %v, want a syntax error", in, err)
+		}
+	}
+}
+
+// The bounds of a range are read bare, so they print bare.
+func TestRangesPrintBack(t *testing.T) {
+	for _, in := range []string{`tech:x@5.0"..6`, "tech:x@1..2..3", "tech:x@1../2"} {
+		n, err := Parse(in)
+		if err != nil {
+			t.Fatalf("Parse(%q): %v", in, err)
+		}
+		again, err := Parse(n.String())
+		if err != nil {
+			t.Errorf("%q printed %q, which does not parse: %v", in, n.String(), err)
+			continue
+		}
+		if a, b := n.(Term).Versions[0], again.(Term).Versions[0]; a != b {
+			t.Errorf("%q printed %q, which means %+v instead of %+v", in, n.String(), b, a)
+		}
 	}
 }

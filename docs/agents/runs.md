@@ -7,6 +7,15 @@ description: The run queue, slots, deadlines, recovery, job tokens, and how a re
 How `internal/runs` queues FastRecon runs, starts them, and closes them. What it is for:
 [Runs and runners](../guide/runs.md). What a report becomes: [Ingestion](ingestion.md).
 
+| File | Holds |
+|---|---|
+| `scheduler.go` | the pass, the claim, a run on `serve` |
+| `queue.go` | what puts a run in the queue |
+| `request.go`, `report.go` | what a run asks FastRecon, and what its report closes |
+| `closing.go` | every ending without a report, and the message of a recon |
+| `runner.go` | the `Serve` client |
+| `remote.go`, `scaleway.go`, `token.go` | runs as jobs, the platform's API, the tokens |
+
 ## One pass
 
 `Scheduler.Pass` (`scheduler.go`) does everything, every 5 seconds, in this order. An error ends the pass, so a
@@ -16,7 +25,7 @@ step that fails also skips the ones after it.
 flowchart TD
   T[timeOut: close overdue runs, stop their jobs] --> A[archiveStale: a lifecycle duty, runs even with verification off]
   A --> D[DropStrandedRuns: close what a pause left queued]
-  D --> C[enqueueCandidate: always] --> V[enqueueVerification: if enabled]
+  D --> C["enqueueDue, CT lane: always"] --> V["enqueueDue, verification: if enabled"]
   V --> J["claim on scaleway: recon, verification (StartJobs)"]
   J --> W[watchJobs: once a minute, if Jobs is set]
   W --> S["claim on serve: candidate, plus recon and verification without StartJobs"]
@@ -28,7 +37,8 @@ the other, so a slow API delays the whole queue, CT candidates included.
 ## The queue
 
 The `run` table is the queue. The due dates on hosts are the backlog behind it: verification and candidate
-runs are cut from them, `verification.batch` hosts at a time, `full` before `resolve`.
+runs are cut from them, `verification.batch` hosts at a time, `full` before `resolve`. `enqueueDue` does both:
+`verificationHosts` and `candidateHosts` give it the queries of their side.
 
 | Invariant | Held by |
 |---|---|
@@ -51,13 +61,14 @@ exclusion added meanwhile is sent to FastRecon, and a recon whose rule was close
 ## Closing a run
 
 Every ending goes through a query guarded by `state = 'running'`: the first one wins, the others change zero
-rows. Check that count before announcing anything, as `finish` does. In a run's goroutine, a shutdown cancels
-the call to the runner, not the write that records its end (`context.WithoutCancel`).
+rows. Check that count before announcing anything, as `fail` does. A shutdown cancels a call to
+`serve`, never the write that records its end, nor the start or the stop of a job: the platform may have taken
+the start, and nothing would stop the job of a closed run later (`context.WithoutCancel`).
 
 | Ending | By |
 |---|---|
 | `succeeded` | `FinishRun`, in the ingestion transaction |
-| `failed` | `finish`: runner error, refused report, job failed |
+| `failed` | `fail`: runner error, refused report, job failed |
 | `failed` at startup | `Recover`: runs left `running` **on `serve` only** |
 | `timed_out` | `TimeOutRuns`, past `deadline` (claim + `fastrecon.timeout` + `deadlineMargin`) |
 | back to `queued` | `RequeueRun`, when `serve` answers `429` |
@@ -139,7 +150,7 @@ FastRecon retries on a 5xx, a 429 or a transport error, never on another 4xx.
 | File | Guards |
 |---|---|
 | `runs_integration_test.go` | requeue on busy, a failed recon leaves its wildcard, recovery is announced, auto-scan |
-| `jobs_integration_test.go` | delivery through the real routes, second copy, copy during ingestion, restart, switch back to `serve`, timeout stops the job |
+| `jobs_integration_test.go` | delivery through the real routes, second copy, copy during ingestion, restart, switch back to `serve`, timeout stops the job, a shutdown during a start or a stop |
 | `scaleway_test.go`, `token_test.go` | request shape, states, definition check, arguments and redaction, token binding |
 
 No test: `Serve` itself (status codes, size limit), a job whose ID could not be recorded, the 64 MB limit, an ingestion error answered 500 then retried.

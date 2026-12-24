@@ -24,12 +24,14 @@ flowchart TD
 | Rule | Why |
 |---|---|
 | `lifecycle`, `canon`, `enrich` and `config` import nothing from the project | they are pure or leaf packages, tested without a database |
-| only `cmd/recon/main.go` wires packages together | a brick is given what it needs as fields and functions (`Refresh`, `Reschedule`, `OnIngested`), so `scope` does not import `inventory` |
+| only `cmd/recon` wires packages together | a brick is given what it needs as fields and functions (`Refresh`, `Reschedule`, `OnIngested`), so `scope` does not import `inventory` |
 | only `internal/config` reads the environment | the linter (`forbidigo`) refuses `os.Getenv` elsewhere |
 
 ## The loops
 
-`serve` in `cmd/recon/main.go` starts them all on one context, and waits for them before closing the pool.
+`serve` in `cmd/recon/serve.go` builds them, one step of `app` per component, starts them all on one context,
+and waits for them before closing the pool. A step also gives the API and the health watcher what they need of
+its component, so the watcher is built after the others.
 
 | Loop | Runs when | Reads its work from |
 |---|---|---|

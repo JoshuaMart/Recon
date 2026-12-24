@@ -31,10 +31,11 @@ same volumes on one host.
 Neither stack mounts a configuration file or passes `.env` as a whole. A setting reaches the binary only if
 its `RECON_*` line is in the `environment` of `recon`. For one that the owner should set:
 
-1. the field, its default and its validation in `internal/config`, with a `secret` tag if it is one
+1. in `internal/config`, the field and its default (`config.go`), with a `secret` tag if it is one, and its
+   validation (`validate.go`)
 2. `config.example.yml` (tested)
 3. both Compose files, and `.env.example`
-4. `groups` in `web/src/routes/settings/+page.svelte`
+4. `groups` in `web/src/lib/config.ts`
 
 - Use `${X:-default}`, or `${X:?message}` when required. `CT_URL` has no colon (`${CT_URL-...}`): unset is the
   stack's feed, set and empty turns it off.
@@ -102,7 +103,8 @@ together. One script serves the nightly loop, the Makefile and the integration t
 
 - **In `loop`, `once` is the condition of an `if`, where the shell ignores `set -e`.** Each step of `once`
   therefore checks its own failure and returns. Keep that when adding one.
-- The Makefile targets only know the local stack and `var/backups`.
+- The Makefile targets act on the stack of `RECON_COMPOSE`, the local one by default. `prod-%` runs any of them
+  on the production one: `make prod-backup`. They find the dumps in the container, wherever the host keeps them.
 - `make restore` stops Recon first, and leaves it stopped if the restore fails.
 
 ## CI
@@ -110,7 +112,7 @@ together. One script serves the nightly loop, the Makefile and the integration t
 | Job | Checks | In `make check` |
 |---|---|---|
 | `lint` | `go vet` and golangci-lint, both with the integration tag | yes |
-| `sqlc` | generated code is up to date, queries are valid | the first only |
+| `sqlc` | generated code is up to date, queries are valid | yes |
 | `test` | unit tests, with the race detector | yes |
 | `integration` | the same with `-tags integration`, on real PostgreSQL containers | `make test-integration` |
 | `image` | the image builds, both Compose files parse | no |

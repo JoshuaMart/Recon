@@ -1,16 +1,22 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { api } from '#lib/api.ts';
+	import { api, message } from '#lib/api.ts';
 	import { ago, dateTime, duration, label, runKind } from '#lib/format.ts';
 	import type { Run } from '#lib/types.ts';
 
 	let runs = $state<Run[]>([]);
 	let loaded = $state(false);
+	let error = $state('');
 	let kind = $state<'all' | 'recon' | 'verification' | 'candidate'>('all');
 
 	async function load() {
-		runs = (await api.get<{ runs: Run[] }>('/api/runs')).runs;
-		loaded = true;
+		try {
+			runs = (await api.get<{ runs: Run[] }>('/api/runs')).runs;
+			loaded = true;
+			error = '';
+		} catch (e) {
+			error = message(e);
+		}
 	}
 
 	onMount(() => {
@@ -41,6 +47,8 @@
 			<button class="seg" type="button" aria-pressed={kind === 'candidate'} onclick={() => (kind = 'candidate')}>CT candidates</button>
 		</div>
 	</div>
+
+	{#if error}<p class="error" role="alert">{error}</p>{/if}
 
 	<div class="table-wrap">
 		<table>
@@ -87,9 +95,6 @@
 		color: var(--text-strong);
 		text-decoration: none;
 		font-weight: 500;
-	}
-	.small {
-		font-size: 12px;
 	}
 	.err {
 		color: oklch(0.8 0.1 25);

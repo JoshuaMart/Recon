@@ -1,6 +1,6 @@
 # Every setting, with its default. Pass a copy with: recon serve -config config.yml
-# Any value can be overridden by an environment variable: RECON_ then the path in
-# upper case, with __ between levels (RECON_DATABASE__URL).
+# An environment variable overrides a value: RECON_ then the path in upper case,
+# with __ between levels (RECON_DATABASE__URL). Lists are set in this file only.
 
 public_url: http://localhost:8080
 api_key: ""            # required, at least 32 characters

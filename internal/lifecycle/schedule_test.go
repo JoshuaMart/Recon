@@ -64,6 +64,17 @@ func TestScheduleFlappingUsesTheCheapestStage(t *testing.T) {
 	}
 }
 
+// Only a full sees the ports: a resolve in between must not put it off.
+func TestAResolveDoesNotPushAFailingFullBack(t *testing.T) {
+	soon := t0.Add(2 * time.Hour)
+	p := DefaultCadences.Schedule(Input{
+		State: Flapping, Previous: Flapping, Stage: "resolve", Tier: 3, Failing: map[string]bool{"tcp": true}, NextFull: &soon,
+	}, t0, half)
+	if !p.NextFull.Equal(soon) {
+		t.Errorf("the full due in 2 h moved to %s after a resolve that saw no port", p.NextFull.Sub(t0))
+	}
+}
+
 // A failing service brings its host back along the flapping curve, never sooner
 // than the floor: 1 h, 1 h, 6 h, 24 h.
 func TestRecheckFollowsTheFlappingCurve(t *testing.T) {

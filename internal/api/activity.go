@@ -1,12 +1,11 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
 	"github.com/jackc/pgx/v5"
-
-	"github.com/JoshuaMart/recon/internal/store/sqlcgen"
 )
 
 // activity is what is happening now: the runs in flight and queued, the
@@ -15,68 +14,88 @@ import (
 func (s *server) activity(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	q := s.Store.Q
-	out := map[string]any{"now": s.now()}
-
-	runRows, err := q.ActiveRuns(ctx)
+	running, err := q.ActiveRuns(ctx)
 	if err != nil {
-		s.internal(w, r, err)
+		s.fail(w, r, err)
 		return
-	}
-	if runRows == nil {
-		runRows = []sqlcgen.ActiveRunsRow{}
 	}
 	queued, err := q.QueuedRunCount(ctx)
 	if err != nil {
-		s.internal(w, r, err)
+		s.fail(w, r, err)
 		return
 	}
-	out["runs"], out["queued"] = runRows, queued
-
-	renders := map[string]any{"state": "disabled"}
-	if s.Render != nil {
-		st := s.Render()
-		renders["state"], renders["in_flight"], renders["limit"] = "unreachable", st.InFlight, st.Limit
-		if st.Healthy {
-			renders["state"] = "ok"
-		}
-		_, depth := s.renderHealth(ctx)
-		renders["queue"] = depth
+	renders, err := s.renderActivity(ctx)
+	if err != nil {
+		s.fail(w, r, err)
+		return
 	}
-	out["renders"] = renders
-
-	ct := map[string]any{"state": "disabled"}
-	if s.CT != nil {
-		ct["state"] = "disconnected"
-		if s.CT() {
-			ct["state"] = "ok"
-		}
-		if sess, err := q.LastCTSession(ctx); err == nil {
-			ct["session"] = sess
-		} else if !errors.Is(err, pgx.ErrNoRows) {
-			s.internal(w, r, err)
-			return
-		}
+	ct, err := s.ctActivity(ctx)
+	if err != nil {
+		s.fail(w, r, err)
+		return
 	}
-	out["ct"] = ct
-
-	sync := map[string]any{"state": s.syncHealth(ctx)}
-	if st, err := q.GetSyncState(ctx); err == nil {
-		sync["last_started_at"], sync["last_success_at"] = st.LastStartedAt, st.LastSuccessAt
-		if st.LastErrorAt != nil && (st.LastSuccessAt == nil || st.LastErrorAt.After(*st.LastSuccessAt)) {
-			sync["last_error"], sync["last_error_at"] = st.LastError, st.LastErrorAt
-		}
+	sync, err := s.syncActivity(ctx)
+	if err != nil {
+		s.fail(w, r, err)
+		return
 	}
-	out["sync"] = sync
-
 	problems, err := q.FailingComponents(ctx)
 	if err != nil {
-		s.internal(w, r, err)
+		s.fail(w, r, err)
 		return
 	}
-	if problems == nil {
-		problems = []sqlcgen.HealthState{}
-	}
-	out["problems"] = problems
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, out)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"now":      s.now(),
+		"runs":     list(running),
+		"queued":   queued,
+		"renders":  renders,
+		"ct":       ct,
+		"sync":     sync,
+		"problems": list(problems),
+	})
+}
+
+func (s *server) renderActivity(ctx context.Context) (map[string]any, error) {
+	out := map[string]any{"state": s.renderState()}
+	if s.Render == nil {
+		return out, nil
+	}
+	queue, err := s.renderQueue(ctx)
+	if err != nil {
+		return nil, err
+	}
+	st := s.Render()
+	out["in_flight"], out["limit"], out["queue"] = st.InFlight, st.Limit, queue
+	return out, nil
+}
+
+func (s *server) ctActivity(ctx context.Context) (map[string]any, error) {
+	out := map[string]any{"state": s.ctState()}
+	if s.CT == nil {
+		return out, nil
+	}
+	session, err := s.Store.Q.LastCTSession(ctx)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return out, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	out["session"] = session
+	return out, nil
+}
+
+func (s *server) syncActivity(ctx context.Context) (map[string]any, error) {
+	st, err := s.Store.Q.GetSyncState(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]any{
+		"state": s.syncState(st), "last_started_at": st.LastStartedAt, "last_success_at": st.LastSuccessAt,
+	}
+	if syncFailing(st) {
+		out["last_error"], out["last_error_at"] = st.LastError, st.LastErrorAt
+	}
+	return out, nil
 }

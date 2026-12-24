@@ -1,11 +1,13 @@
 package scope
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -59,6 +61,11 @@ type Syncer struct {
 
 type programKey struct{ platform, slug string }
 
+func (k programKey) compare(o programKey) int {
+	return cmp.Or(strings.Compare(k.platform, o.platform), strings.Compare(k.slug, o.slug))
+}
+
+// remoteProgram is one program of the answer, its values turned into rules.
 type remoteProgram struct {
 	name      string
 	bounty    bool
@@ -68,6 +75,7 @@ type remoteProgram struct {
 
 type untracked struct{ value, typ, reason string }
 
+// group gathers the entries of the answer by program.
 func group(entries []Entry) map[programKey]*remoteProgram {
 	out := map[programKey]*remoteProgram{}
 	for _, e := range entries {
@@ -141,34 +149,19 @@ func (s *Syncer) run(ctx context.Context, now time.Time) (Summary, error) {
 	if err != nil {
 		return Summary{}, err
 	}
-	var active, gone []sqlcgen.Program
-	for _, p := range existing {
-		if p.State != "active" {
-			continue
-		}
-		active = append(active, p)
-		if remote[programKey{deref(p.Platform), deref(p.Slug)}] == nil {
-			gone = append(gone, p)
-		}
-	}
-	if len(gone) > 0 && (len(remote) == 0 || float64(len(gone))/float64(len(active)) > s.MaxRemovedRatio) {
-		return Summary{}, fmt.Errorf("%w: %d of %d active programs missing from an answer of %d", ErrSuspicious, len(gone), len(active), len(remote))
+	gone, err := s.gone(existing, remote)
+	if err != nil {
+		return Summary{}, err
 	}
 
 	sum := Summary{Programs: len(remote)}
-	keys := make([]programKey, 0, len(remote))
-	for k := range remote {
-		keys = append(keys, k)
-	}
-	slices.SortFunc(keys, func(a, b programKey) int { return strings.Compare(a.platform+"/"+a.slug, b.platform+"/"+b.slug) })
-	for _, k := range keys {
+	for _, k := range slices.SortedFunc(maps.Keys(remote), programKey.compare) {
 		if err := s.apply(ctx, q, now, k, remote[k], &sum); err != nil {
 			return Summary{}, fmt.Errorf("%s/%s: %w", k.platform, k.slug, err)
 		}
 	}
 	for _, p := range gone {
-		sync := "sync"
-		if err := q.SetProgramState(ctx, sqlcgen.SetProgramStateParams{ID: p.ID, State: "archived", ArchivedBy: &sync, Now: now}); err != nil {
+		if err := q.SetProgramState(ctx, sqlcgen.SetProgramStateParams{ID: p.ID, State: "archived", ArchivedBy: new("sync"), Now: now}); err != nil {
 			return Summary{}, err
 		}
 		if err := s.reschedule(ctx, q, p.ID, now); err != nil {
@@ -190,6 +183,27 @@ func (s *Syncer) run(ctx context.Context, now time.Time) (Summary, error) {
 	return sum, nil
 }
 
+// gone lists the active programs the answer no longer holds, and refuses an
+// answer that would archive too many of them.
+func (s *Syncer) gone(existing []sqlcgen.Program, remote map[programKey]*remoteProgram) ([]sqlcgen.Program, error) {
+	active := 0
+	var gone []sqlcgen.Program
+	for _, p := range existing {
+		if p.State != "active" {
+			continue
+		}
+		active++
+		if remote[programKey{deref(p.Platform), deref(p.Slug)}] == nil {
+			gone = append(gone, p)
+		}
+	}
+	if len(gone) > 0 && (len(remote) == 0 || float64(len(gone))/float64(active) > s.MaxRemovedRatio) {
+		return nil, fmt.Errorf("%w: %d of %d active programs missing from an answer of %d", ErrSuspicious, len(gone), active, len(remote))
+	}
+	return gone, nil
+}
+
+// apply brings one program in line with the answer.
 func (s *Syncer) apply(ctx context.Context, q *sqlcgen.Queries, now time.Time, k programKey, rp *remoteProgram, sum *Summary) error {
 	p, err := q.UpsertSyncedProgram(ctx, sqlcgen.UpsertSyncedProgramParams{
 		Platform: &k.platform, Slug: &k.slug, Name: rp.name, Bounty: &rp.bounty, Now: now,
@@ -210,32 +224,12 @@ func (s *Syncer) apply(ctx context.Context, q *sqlcgen.Queries, now time.Time, k
 		}
 		sum.Reactivated++
 	}
-	moved := sum.RulesOpened + sum.RulesClosed
-
-	open, err := q.ListOpenRulesByOrigin(ctx, sqlcgen.ListOpenRulesByOriginParams{ProgramID: p.ID, Origin: "sync"})
+	opened, closed, err := reconcileRules(ctx, q, p.ID, rp.rules, now)
 	if err != nil {
 		return err
 	}
-	have := map[Rule]bool{}
-	for _, r := range open {
-		rule := Rule{r.Kind, r.Matcher, r.Pattern}
-		have[rule] = true
-		if !rp.rules[rule] {
-			if _, err := q.CloseRule(ctx, sqlcgen.CloseRuleParams{ID: r.ID, Now: now}); err != nil {
-				return err
-			}
-			sum.RulesClosed++
-		}
-	}
-	for rule := range rp.rules {
-		if have[rule] {
-			continue
-		}
-		if _, err := OpenRule(ctx, q, p.ID, rule, "sync", nil, now); err != nil {
-			return err
-		}
-		sum.RulesOpened++
-	}
+	sum.RulesOpened += opened
+	sum.RulesClosed += closed
 
 	for _, u := range rp.untracked {
 		if err := q.UpsertUntracked(ctx, sqlcgen.UpsertUntrackedParams{
@@ -248,13 +242,44 @@ func (s *Syncer) apply(ctx context.Context, q *sqlcgen.Queries, now time.Time, k
 	if err := q.MarkUntrackedGone(ctx, sqlcgen.MarkUntrackedGoneParams{ProgramID: p.ID, Now: now}); err != nil {
 		return err
 	}
-	if s.Refresh != nil && sum.RulesOpened+sum.RulesClosed > moved {
+	if s.Refresh != nil && opened+closed > 0 {
 		if err := s.Refresh(ctx, q, p, now); err != nil {
 			return fmt.Errorf("refresh: %w", err)
 		}
 		sum.Refreshed++
 	}
 	return nil
+}
+
+// reconcileRules closes the synced rules the answer no longer holds and opens
+// those it adds. Local rules are left alone.
+func reconcileRules(ctx context.Context, q *sqlcgen.Queries, programID uuid.UUID, want map[Rule]bool, now time.Time) (opened, closed int, err error) {
+	open, err := q.ListOpenRulesByOrigin(ctx, sqlcgen.ListOpenRulesByOriginParams{ProgramID: programID, Origin: "sync"})
+	if err != nil {
+		return 0, 0, err
+	}
+	have := map[Rule]bool{}
+	for _, r := range open {
+		rule := Rule{r.Kind, r.Matcher, r.Pattern}
+		have[rule] = true
+		if want[rule] {
+			continue
+		}
+		if _, err := q.CloseRule(ctx, sqlcgen.CloseRuleParams{ID: r.ID, Now: now}); err != nil {
+			return 0, 0, fmt.Errorf("close %s: %w", rule, err)
+		}
+		closed++
+	}
+	for rule := range want {
+		if have[rule] {
+			continue
+		}
+		if _, err := OpenRule(ctx, q, programID, rule, "sync", nil, now); err != nil {
+			return 0, 0, fmt.Errorf("open %s: %w", rule, err)
+		}
+		opened++
+	}
+	return opened, closed, nil
 }
 
 // OpenRule opens a rule and, for an include apex, its wildcard. It returns

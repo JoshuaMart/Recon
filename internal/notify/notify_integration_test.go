@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -448,5 +449,74 @@ func TestWatcherForgetsWhatIsNoLongerChecked(t *testing.T) {
 	}
 	if len(got) != 1 || got[0].Component != "FastRecon" {
 		t.Fatalf("failing = %+v, want FastRecon only", got)
+	}
+}
+
+// The error of a channel is stored: cut in the middle of a letter, or holding a
+// NUL, PostgreSQL refused it, and the message was sent again at each pass,
+// before every other.
+func TestAnErrorPostgreSQLCannotHoldIsStillAnAttempt(t *testing.T) {
+	st := storetest.New(t)
+	c := newClock()
+	var body string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+		_, _ = w.Write([]byte(body))
+	}))
+	defer srv.Close()
+	s := &Sender{Q: st.Q, Channels: []Channel{Webhook{URL: srv.URL}}, Log: quiet, Now: c.now}
+	for i, b := range []string{"a" + strings.Repeat("é", 200), "a\x00é"} {
+		body = b
+		enqueue(t, st, Event{Kind: KindBroken, Group: fmt.Sprint("health:", i), Title: "x is failing"}, c.now())
+		if err := s.Pass(context.Background()); err != nil {
+			t.Fatalf("%.10q: %v", b, err)
+		}
+		if n := notifications(t, st)[0]; n.Attempts != 1 || n.LastError == nil || !strings.Contains(*n.LastError, "answered 502: aé") {
+			t.Fatalf("%.10q: attempts %d, error %v", b, n.Attempts, n.LastError)
+		}
+	}
+}
+
+// A state that cannot be read says nothing of the sync, least of all that it
+// is back.
+func TestSyncCheckDoesNotReadAFaultAsHealth(t *testing.T) {
+	st := storetest.New(t)
+	check := SyncCheck(st.Q)
+	if ok, detail := check.Probe(context.Background()); !ok {
+		t.Errorf("before any pass: failing, %s", detail)
+	}
+	gone, cancel := context.WithCancel(context.Background())
+	cancel()
+	if ok, _ := check.Probe(gone); ok {
+		t.Error("an unreadable state reads as a working sync")
+	}
+}
+
+type joining struct{ join func() }
+
+func (joining) Name() string { return "joining" }
+func (j joining) Send(context.Context, Message) error {
+	j.join()
+	return nil
+}
+
+// An event whose clock was read before the window closed must not join a
+// message on its way: it would be counted and never sent.
+func TestAnEventDoesNotJoinAMessageOnItsWay(t *testing.T) {
+	st := storetest.New(t)
+	c := newClock()
+	e := Event{Kind: KindSavedSearch, Group: "search:1", Title: "Hosts", Items: []string{"a"}, Window: time.Minute}
+	enqueue(t, st, e, c.now())
+	early := c.now().Add(59 * time.Second)
+	c.add(time.Minute)
+	s := &Sender{Q: st.Q, Log: quiet, Now: c.now, Channels: []Channel{joining{func() {
+		e.Items = []string{"b"}
+		enqueue(t, st, e, early)
+	}}}}
+	if err := s.Pass(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := notifications(t, st); len(got) != 2 || got[0].SentAt != nil || got[1].Total != 1 {
+		t.Fatalf("want the second event in a message of its own: %+v", got)
 	}
 }

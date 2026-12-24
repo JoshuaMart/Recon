@@ -40,7 +40,8 @@ func (d Dir) path(key string) (string, error) {
 	return filepath.Join(d.Root, key[:2], key), nil
 }
 
-// Put writes atomically: a temporary file renamed into place.
+// Put writes atomically: a temporary file renamed into place. Its name is its
+// own, since services showing the same page write the same key at once.
 func (d Dir) Put(_ context.Context, key string, data []byte) error {
 	p, err := d.path(key)
 	if err != nil {
@@ -49,11 +50,18 @@ func (d Dir) Put(_ context.Context, key string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(p), 0o750); err != nil {
 		return err
 	}
-	tmp := p + ".part"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+	f, err := os.CreateTemp(filepath.Dir(p), key+".*.part")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, p)
+	_, err = f.Write(data)
+	if err = errors.Join(err, f.Close()); err == nil {
+		err = os.Rename(f.Name(), p)
+	}
+	if err != nil {
+		_ = os.Remove(f.Name())
+	}
+	return err
 }
 
 // Get reads a file.

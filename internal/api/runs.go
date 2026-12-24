@@ -1,14 +1,13 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"strconv"
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 
 	"github.com/JoshuaMart/recon/internal/runs"
 	"github.com/JoshuaMart/recon/internal/store/sqlcgen"
@@ -39,18 +38,21 @@ func viewRun(r sqlcgen.Run) runView {
 	}
 }
 
-func raw(b []byte) json.RawMessage {
-	if len(b) == 0 {
-		return nil
-	}
-	return b
-}
-
 type queuedView struct {
 	WildcardID uuid.UUID  `json:"wildcard_id"`
 	Queued     bool       `json:"queued"`
 	Reason     string     `json:"reason,omitempty"`
 	RunID      *uuid.UUID `json:"run_id,omitempty"`
+}
+
+// enqueueRecon asks for a recon of one wildcard, and says why there is none.
+func (s *server) enqueueRecon(ctx context.Context, q *sqlcgen.Queries, wildcard uuid.UUID) (queuedView, error) {
+	run, queued, reason, err := runs.EnqueueRecon(ctx, q, wildcard, "user", s.now())
+	v := queuedView{WildcardID: wildcard, Queued: queued, Reason: reason}
+	if queued {
+		v.RunID = &run.ID
+	}
+	return v, err
 }
 
 func (s *server) reconWildcard(w http.ResponseWriter, r *http.Request) {
@@ -59,17 +61,9 @@ func (s *server) reconWildcard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.inTx(w, r, func(q *sqlcgen.Queries) (int, any, error) {
-		run, queued, reason, err := runs.EnqueueRecon(r.Context(), q, id, "user", s.now())
-		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, http.StatusNotFound, "not_found", "id not found")
-			return 0, nil, errHandled
-		}
+		v, err := s.enqueueRecon(r.Context(), q, id)
 		if err != nil {
-			return 0, nil, err
-		}
-		v := queuedView{WildcardID: id, Queued: queued, Reason: reason}
-		if queued {
-			v.RunID = &run.ID
+			return 0, nil, orNotFound(err, "id")
 		}
 		return http.StatusOK, v, nil
 	})
@@ -97,13 +91,9 @@ func (s *server) reconOldest(w http.ResponseWriter, r *http.Request) {
 		}
 		out := make([]queuedView, 0, len(ws))
 		for _, wc := range ws {
-			run, queued, reason, err := runs.EnqueueRecon(r.Context(), q, wc.ID, "user", s.now())
+			v, err := s.enqueueRecon(r.Context(), q, wc.ID)
 			if err != nil {
 				return 0, nil, err
-			}
-			v := queuedView{WildcardID: wc.ID, Queued: queued, Reason: reason}
-			if queued {
-				v.RunID = &run.ID
 			}
 			out = append(out, v)
 		}
@@ -111,19 +101,18 @@ func (s *server) reconOldest(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// runsPage is how many runs the list holds.
+const runsPage = 100
+
 func (s *server) listRuns(w http.ResponseWriter, r *http.Request) {
-	params := sqlcgen.ListRunsParams{Lim: 100}
-	if v := r.URL.Query().Get("program"); v != "" {
-		id, err := uuid.Parse(v)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "bad_field", "program is not an id")
-			return
-		}
-		params.ProgramID = &id
-	}
-	rows, err := s.Store.Q.ListRuns(r.Context(), params)
+	program, err := optionalID("program", r.URL.Query().Get("program"))
 	if err != nil {
-		s.internal(w, r, err)
+		s.fail(w, r, err)
+		return
+	}
+	rows, err := s.Store.Q.ListRuns(r.Context(), sqlcgen.ListRunsParams{Lim: runsPage, ProgramID: program})
+	if err != nil {
+		s.fail(w, r, err)
 		return
 	}
 	out := make([]runView, 0, len(rows))
@@ -142,19 +131,15 @@ func (s *server) getRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	row, err := s.Store.Q.GetRun(r.Context(), id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		writeError(w, http.StatusNotFound, "not_found", "id not found")
-		return
-	}
 	if err != nil {
-		s.internal(w, r, err)
+		s.fail(w, r, orNotFound(err, "id"))
 		return
 	}
 	v := viewRun(row)
 	if row.WildcardID != nil {
 		wc, err := s.Store.Q.GetWildcard(r.Context(), *row.WildcardID)
 		if err != nil {
-			s.internal(w, r, err)
+			s.fail(w, r, err)
 			return
 		}
 		v.Apex = &wc.Apex

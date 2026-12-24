@@ -71,7 +71,7 @@ export function correct(q: string, field: string, suggest: string): string {
 /** A literal as the language prints it, quoted when bare it would end early
  * or read as something else. The same rule as the Go printer. */
 export function quote(s: string): string {
-	if (s === '' || /[ \t,()"@]/.test(s) || s.includes('..') || /^[<>/]/.test(s)) {
+	if (s === '' || /[\s,()"@]/.test(s) || s.includes('..') || /^[<>/]/.test(s)) {
 		return '"' + s.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
 	}
 	return s;

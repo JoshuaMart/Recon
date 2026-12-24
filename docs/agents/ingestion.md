@@ -29,6 +29,17 @@ The perimeter is the apex for a recon, the target list for a verification or a c
 is the host being ingested, never a field of the payload. `tech` is ignored
 ([P4](../guide/principles.md#p4-one-producer-per-value)).
 
+| File | Holds |
+|---|---|
+| `report.go`, `normalize.go` | the report's shape, the payloads stored from it |
+| `qualify.go`, `signature.go` | outcomes, dead origin pages |
+| `ingest.go` | the pass over a report, its perimeter, the rules read again |
+| `host.go`, `service.go` | one host with its addresses and sweep, then its ports |
+| `record.go` | observations, changes and settling, with their counts |
+
+`Parse` drops escaped NULs before decoding: PostgreSQL stores none, and one in a page title or a certificate
+would cost the whole report.
+
 ## Qualification
 
 `ok` means the target is there, `fail` that it answered with an absence, `error` that nothing conclusive was
@@ -81,12 +92,13 @@ sets are sorted, chains (`cname`, `redirects`) keep their order, URLs lose their
   `resolve` pass knows nothing of it.
 - `last_seen` moves on an `ok` of the `dns` layer, from any run: `Sighting` on an upsert, `SeeAsset` in a
   verification. A name that is gone was not seen.
-- When a host becomes `inactive`, `followHost` takes its services with it. Its URLs are not followed.
+- When a verification leaves a host `inactive`, `followHost` takes its services with it. Its URLs are not
+  followed. A recon never does: it can see an `inactive` host answer, and leaves its state to verification.
 - No observation is written on a declared URL's `http` layer. Only its renders are.
 
 ## Transaction and locks
 
-`Scheduler.ingest` in `internal/runs/scheduler.go` opens **one transaction for the whole report**: rows,
+`Scheduler.ingest` in `internal/runs/report.go` opens **one transaction for the whole report**: rows,
 end of the run, the wildcard's date, the notification. An error on one host drops the report.
 
 - `LockRunningRun` takes the run row `NOWAIT`. A second copy of the report, or a run already timed out, is
@@ -106,10 +118,11 @@ Every key and comparison goes through `internal/canon`.
 
 | Function | Notable |
 |---|---|
-| `FQDN` | punycode, no trailing dot. Accepts `_`, refuses addresses and single labels |
+| `FQDN` | punycode, no trailing dot. Accepts `_` and `r3---sn-x`, refuses addresses, single labels and a last label that is a number (`10.0.0.1-10.0.0.9`) |
 | `Wildcard` | only `*.name`. Any other `*` is refused |
 | `Prefix` | host bits are cleared, IPv4-mapped IPv6 becomes IPv4 |
-| `URL` | http and https only. No credentials, query, fragment, default port or trailing slash |
+| `URL` | http and https only. No credentials, query, fragment, default port or trailing slash. Refuses an IPv6 zone |
+| `Endpoint` | the scheme, host and port of a canonical URL, the default port filled in |
 
 Changing one of them changes keys: existing rows keep the old form and duplicates appear.
 
@@ -125,8 +138,9 @@ sorted order, so the choice is stable.
 |---|---|
 | `internal/runs/runs_integration_test.go` | an identical or noisy report writes nothing, changes, degraded runs, the perimeter of a recon |
 | `internal/runs/verification_integration_test.go` | targets only, unreached hosts move on, unswept ports are not refused, unseen ports are not closed, a resolve keeps the CDN, sightings, wildcards do not promote |
+| `internal/runs/ingestion_integration_test.go` | a NUL from a target, a recon that takes no service down |
 | `internal/runs/jobs_integration_test.go` | a second copy is turned away |
+| `report_test.go` | which escapes `dropNUL` removes |
 | `canon_test.go`, `geoip_test.go` | canonical forms; lookups, skipped when the files are absent |
 
-`internal/ingest` has no unit test of its own: its tests need Docker. Not tested: too many
-ports, two reports at once.
+The rest of `internal/ingest` is only tested with Docker. Not tested: too many ports, two reports at once.

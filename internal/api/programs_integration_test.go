@@ -4,11 +4,13 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -276,6 +278,37 @@ func TestConcurrentProgramEditsBothLand(t *testing.T) {
 			t.Fatalf("round %d, one edit erased the other: %v %v", i, got["auto_scan"], got["state"])
 		}
 		c.do("PATCH", path, `{"state":"active","auto_scan":null}`)
+	}
+}
+
+// Two edits of a rule in flight: the second finds it closed. Going on, it would
+// open another rule beside the first one's.
+func TestConcurrentRuleEditsLeaveOneRule(t *testing.T) {
+	c := newClient(t)
+	_, p := c.do("POST", "/api/programs", `{"name":"Acme"}`)
+	path := "/api/programs/" + p["id"].(string)
+	for i := range 20 {
+		_, rule := c.do("POST", path+"/rules", fmt.Sprintf(`{"kind":"include","matcher":"fqdn","pattern":"r%d.acme.com"}`, i))
+		codes := make(chan int, 2)
+		for _, side := range []string{"a", "b"} {
+			go func() {
+				code, _ := c.do("PATCH", path+"/rules/"+rule["id"].(string), fmt.Sprintf(`{"pattern":"%s%d.acme.com"}`, side, i))
+				codes <- code
+			}()
+		}
+		if got := []int{<-codes, <-codes}; !slices.Contains(got, 200) || !slices.Contains(got, 409) {
+			t.Fatalf("round %d: answers = %v, want one 200 and one 409", i, got)
+		}
+		_, full := c.do("GET", path, "")
+		open := 0
+		for _, r := range full["rules"].([]any) {
+			if r.(map[string]any)["in_force"] == true {
+				open++
+			}
+		}
+		if open != i+1 {
+			t.Fatalf("round %d: %d rules in force, want %d", i, open, i+1)
+		}
 	}
 }
 

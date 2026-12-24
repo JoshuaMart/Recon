@@ -101,7 +101,7 @@ this table for their filters.
 key, so pass it with the id.
 
 - There is **no default partition**: a write in a month without one fails. `EnsurePartitions` creates the
-  current month and the next two, at startup and daily.
+  current month and the next two, at startup and daily. The month is the UTC one, whatever the time it is given.
 - The bounds are dates read in the session's time zone. The database stays in UTC.
 - A test with a fixed clock must call `EnsurePartitions` for its own month.
 - Nothing is purged. The partitions exist so that a purge could be a `DROP TABLE`.
@@ -129,8 +129,8 @@ the schema from the same files, so a column exists in Go only once it is in a mi
 ## Tests
 
 `internal/store/store_integration_test.go` runs every migration up, down and up again on an empty database, and
-restores a backup. `storetest.New` gives any package a migrated PostgreSQL 18. `sqlc diff` in CI refuses stale
-generated code.
+restores a backup. `partitions_integration_test.go` checks the UTC month. `storetest.New` gives any package a
+migrated PostgreSQL 18. `sqlc diff` in CI refuses stale generated code.
 
-Not tested: a migration over existing rows, `EnsurePartitions` across a month, that `asset` and
+Not tested: a migration over existing rows, that `asset` and
 `asset_current` agree.

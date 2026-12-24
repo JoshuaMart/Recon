@@ -2,8 +2,9 @@ package scope
 
 import (
 	"net/netip"
-	"strconv"
 	"strings"
+
+	"github.com/JoshuaMart/recon/internal/canon"
 )
 
 // Scope statuses, as stored on assets.
@@ -13,14 +14,12 @@ const (
 	Unknown    = "unknown"
 )
 
-// Target is what classification reads from an asset: its kind, its host and,
-// for services and URLs, its port and scheme and its key.
+// Target is what classification reads from an asset.
 type Target struct {
-	Kind   string // fqdn, ip, service, url
-	Key    string
-	Host   string
-	Port   int
-	Scheme string
+	Kind string // fqdn, ip, service, url
+	Key  string
+	Host string
+	Port int // 0 when the kind has none
 }
 
 // Classifier holds the rules in force for one program.
@@ -71,8 +70,8 @@ func includes(r Rule, t Target) bool {
 	}
 	// An include on a path reaches the name it is served from and the service
 	// it answers on, and no further: a path is not reachable without them.
-	host, port, ok := urlHostPort(r.Pattern)
-	if !ok || t.Host != host {
+	_, host, port, err := canon.Endpoint(r.Pattern)
+	if err != nil || t.Host != host {
 		return false
 	}
 	switch t.Kind {
@@ -96,7 +95,7 @@ func hostMatches(r Rule, host string) bool {
 		if err != nil {
 			return false
 		}
-		a, err := netip.ParseAddr(strings.Trim(host, "[]"))
+		a, err := netip.ParseAddr(host)
 		return err == nil && p.Contains(a.Unmap())
 	}
 	return false
@@ -112,26 +111,4 @@ func urlUnder(url, prefix string) bool {
 		return strings.HasPrefix(url, prefix)
 	}
 	return strings.HasPrefix(url, prefix+"/")
-}
-
-// urlHostPort splits a canonical URL's authority, filling in the default port.
-func urlHostPort(u string) (string, int, bool) {
-	scheme, rest, ok := strings.Cut(u, "://")
-	if !ok {
-		return "", 0, false
-	}
-	authority, _, _ := strings.Cut(rest, "/")
-	port := 443
-	if scheme == "http" {
-		port = 80
-	}
-	host := authority
-	if i := strings.LastIndex(authority, ":"); i > strings.LastIndex(authority, "]") {
-		p, err := strconv.Atoi(authority[i+1:])
-		if err != nil {
-			return "", 0, false
-		}
-		host, port = authority[:i], p
-	}
-	return strings.Trim(host, "[]"), port, true
 }

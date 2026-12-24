@@ -5,6 +5,7 @@ package api
 import (
 	"net/http"
 	"net/url"
+	"slices"
 	"testing"
 	"time"
 
@@ -52,6 +53,30 @@ func TestSavedSearches(t *testing.T) {
 	}
 	if code, _ := c.do("DELETE", "/api/saved-searches/"+id, ""); code != 404 {
 		t.Fatalf("delete twice = %d, want 404", code)
+	}
+}
+
+// An evaluation asked for before the commit would not see the alert it is
+// about.
+func TestAnAlertIsEvaluatedOnceCommitted(t *testing.T) {
+	var c *client
+	var seen []bool
+	c = newClientWith(t, func(d *Deps) {
+		d.Evaluate = func() {
+			rows, err := c.st.Q.AlertingSearches(t.Context())
+			seen = append(seen, err == nil && len(rows) == 1)
+		}
+	})
+	_, s := c.do("POST", "/api/saved-searches", `{"name":"Nginx","query":"tech:nginx"}`)
+	path := "/api/saved-searches/" + s["id"].(string)
+	if code, body := c.do("PATCH", path, `{"alert":true}`); code != 200 {
+		t.Fatalf("patch = %d %v", code, body)
+	}
+	if !slices.Equal(seen, []bool{true}) {
+		t.Errorf("evaluations that saw the alert = %v, want one that did", seen)
+	}
+	if code, _ := c.do("PATCH", path, `{"view":"assets"}`); code != 400 || len(seen) != 1 {
+		t.Errorf("a refused edit = %d, asked for %d evaluations in all, want 1", code, len(seen))
 	}
 }
 

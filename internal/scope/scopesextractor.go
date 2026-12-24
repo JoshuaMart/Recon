@@ -41,7 +41,7 @@ func NewClient(base, key string, timeout time.Duration) *Client {
 // maxBody bounds the answer: a few thousand programs fit in a few megabytes.
 const maxBody = 64 << 20
 
-// Scopes returns every in-scope entry ScopesExtractor holds.
+// Scopes returns every entry ScopesExtractor holds, in and out of scope.
 func (c *Client) Scopes(ctx context.Context) ([]Entry, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"/", nil)
 	if err != nil {
@@ -68,8 +68,11 @@ func (c *Client) Scopes(ctx context.Context) ([]Entry, error) {
 	}
 	// A count that disagrees with the list is a truncated or malformed answer,
 	// and reconciling against it would close rules that still exist.
-	if body.Count == nil || *body.Count != len(body.Scopes) {
-		return nil, fmt.Errorf("scopesextractor: count %v does not match %d scopes", body.Count, len(body.Scopes))
+	if body.Count == nil {
+		return nil, fmt.Errorf("scopesextractor: a missing count does not match %d scopes", len(body.Scopes))
+	}
+	if *body.Count != len(body.Scopes) {
+		return nil, fmt.Errorf("scopesextractor: count %d does not match %d scopes", *body.Count, len(body.Scopes))
 	}
 	return body.Scopes, nil
 }

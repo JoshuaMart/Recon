@@ -36,12 +36,8 @@ export const api = {
 	del: <T>(path: string) => call<T>('DELETE', path)
 };
 
-/** A query string from the set values only. */
-export function qs(params: Record<string, string | number | undefined | null>): string {
-	const u = new URLSearchParams();
-	for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null && v !== '') u.set(k, String(v));
-	const s = u.toString();
-	return s ? '?' + s : '';
-}
+/** What to say of a call that failed. */
+export const message = (e: unknown) => (e instanceof ApiError ? e.message : String(e));
 
-export const shotURL = (key: string) => '/api/screenshots/' + key;
+/** The same, for a screen that reads the body of the refusal. */
+export const refusal = (e: unknown) => (e instanceof ApiError ? e : new ApiError(0, { detail: String(e) }));

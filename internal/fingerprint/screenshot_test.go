@@ -6,6 +6,9 @@ import (
 	"image"
 	"image/color"
 	"image/jpeg"
+	"io/fs"
+	"path/filepath"
+	"sync"
 	"testing"
 )
 
@@ -73,5 +76,35 @@ func TestDirRefusesTraversal(t *testing.T) {
 	}
 	if err := d.Delete(t.Context(), "abcdef.jpg"); err != nil {
 		t.Errorf("deleting a missing file: %v", err)
+	}
+}
+
+// Services showing the same default page share a key, and are rendered at the
+// same time: two writes of one file must not trip over each other.
+func TestDirTakesTheSameKeyAtOnce(t *testing.T) {
+	d := Dir{Root: t.TempDir()}
+	data := bytes.Repeat([]byte("x"), 1<<20)
+	var wg sync.WaitGroup
+	for range 16 {
+		wg.Go(func() {
+			for range 10 {
+				if err := d.Put(t.Context(), "abcdef.jpg", data); err != nil {
+					t.Error(err)
+				}
+				if b, err := d.Get(t.Context(), "abcdef.jpg"); err != nil || len(b) != len(data) {
+					t.Errorf("read %d bytes of %d: %v", len(b), len(data), err)
+				}
+			}
+		})
+	}
+	wg.Wait()
+	n := 0
+	if err := filepath.WalkDir(d.Root, func(_ string, e fs.DirEntry, err error) error {
+		if err == nil && !e.IsDir() {
+			n++
+		}
+		return err
+	}); err != nil || n != 1 {
+		t.Errorf("%d files left, %v: want the one written", n, err)
 	}
 }

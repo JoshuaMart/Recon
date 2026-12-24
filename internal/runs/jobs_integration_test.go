@@ -359,3 +359,80 @@ func TestACopyDuringIngestionIsTurnedAway(t *testing.T) {
 		t.Fatalf("the report once the run is free = %d", code)
 	}
 }
+
+// slowJobs answers a start or a stop once released, and like an HTTP client
+// gives up on a context cancelled meanwhile.
+type slowJobs struct {
+	*fakeJobs
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (s *slowJobs) wait(ctx context.Context) error {
+	s.entered <- struct{}{}
+	<-s.release
+	return ctx.Err()
+}
+
+func (s *slowJobs) Start(ctx context.Context, args []string) (string, error) {
+	if err := s.wait(ctx); err != nil {
+		return "", err
+	}
+	return s.fakeJobs.Start(ctx, args)
+}
+
+func (s *slowJobs) Stop(ctx context.Context, id string) error {
+	if err := s.wait(ctx); err != nil {
+		return err
+	}
+	return s.fakeJobs.Stop(ctx, id)
+}
+
+// Stopping Recon while the platform takes a job must not fail its run: the
+// job runs, and its report would be refused.
+func TestAShutdownDuringAStartKeepsTheJob(t *testing.T) {
+	w := jobSetup(t)
+	slow := &slowJobs{fakeJobs: w.jobs, entered: make(chan struct{}, 1), release: make(chan struct{})}
+	w.f.sched.Jobs = slow
+	r, _, _, _ := runs.EnqueueRecon(context.Background(), w.f.st.Q, w.f.wildcard, "user", time.Now().UTC())
+	ctx, shutDown := context.WithCancel(context.Background())
+	defer shutDown()
+	if err := w.f.sched.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	<-slow.entered
+	shutDown()
+	close(slow.release)
+	waitExternal(t, w, r.ID.String())
+	if got, _ := w.f.st.Q.GetRun(context.Background(), r.ID); got.State != "running" {
+		t.Fatalf("run = %s %v, want running: its job was started", got.State, got.Error)
+	}
+}
+
+// The run is closed before its job is stopped: a stop given up on is never
+// tried again.
+func TestAShutdownStillStopsATimedOutJob(t *testing.T) {
+	bg := context.Background()
+	w := jobSetup(t)
+	r, _, _, _ := runs.EnqueueRecon(bg, w.f.st.Q, w.f.wildcard, "user", time.Now().UTC())
+	if err := w.f.sched.Pass(bg); err != nil {
+		t.Fatal(err)
+	}
+	waitExternal(t, w, r.ID.String())
+	if _, err := w.f.st.Pool.Exec(bg, `UPDATE run SET deadline = now() - interval '1 minute' WHERE id = $1`, r.ID); err != nil {
+		t.Fatal(err)
+	}
+	slow := &slowJobs{fakeJobs: w.jobs, entered: make(chan struct{}, 1), release: make(chan struct{})}
+	w.f.sched.Jobs = slow
+	ctx, shutDown := context.WithCancel(bg)
+	defer shutDown()
+	go func() {
+		<-slow.entered
+		shutDown()
+		close(slow.release)
+	}()
+	_ = w.f.sched.Pass(ctx) // ends on the cancelled context, after the stop
+	if !slices.Contains(w.jobs.stopped, "job-a") {
+		t.Fatalf("stopped = %v, want job-a", w.jobs.stopped)
+	}
+}

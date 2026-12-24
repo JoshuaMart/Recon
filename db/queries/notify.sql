@@ -16,12 +16,18 @@ WHERE id = $1;
 INSERT INTO notification (kind, group_key, title, items, total, link, created_at, due_at)
 VALUES ($1, $2, $3, (sqlc.arg(items)::text[])[1:sqlc.arg(cap)::int], sqlc.arg(n)::int, sqlc.narg(link), sqlc.arg(now)::timestamptz, sqlc.arg(due)::timestamptz);
 
--- name: DueNotifications :many
-SELECT * FROM notification WHERE sent_at IS NULL AND due_at <= sqlc.arg(now)::timestamptz
-ORDER BY due_at, id LIMIT 20 FOR UPDATE SKIP LOCKED;
+-- The next due notification, counted as tried before it is sent: that closes it
+-- to the events of its group (OpenNotification) while it is on its way. A row an
+-- event is joining is locked: skipped, it is taken at the next pass, whole.
+-- name: ClaimNotification :one
+UPDATE notification SET attempts = attempts + 1
+WHERE id = (
+  SELECT d.id FROM notification d WHERE d.sent_at IS NULL AND d.due_at <= sqlc.arg(now)::timestamptz
+  ORDER BY d.due_at, d.id LIMIT 1 FOR UPDATE SKIP LOCKED)
+RETURNING *;
 
 -- name: NotificationSent :exec
-UPDATE notification SET sent_at = sqlc.arg(now)::timestamptz, outcome = $2, attempts = attempts + 1, last_error = sqlc.narg(error)
+UPDATE notification SET sent_at = sqlc.arg(now)::timestamptz, outcome = $2, last_error = sqlc.narg(error)
 WHERE id = $1;
 
 -- name: NotificationDelivered :exec
@@ -29,7 +35,7 @@ UPDATE notification SET delivered = array_append(delivered, sqlc.arg(channel)::t
 WHERE id = $1 AND NOT (sqlc.arg(channel)::text = ANY(delivered));
 
 -- name: NotificationRetry :exec
-UPDATE notification SET due_at = sqlc.arg(due)::timestamptz, attempts = attempts + 1, last_error = sqlc.narg(error)
+UPDATE notification SET due_at = sqlc.arg(due)::timestamptz, last_error = sqlc.narg(error)
 WHERE id = $1;
 
 -- name: RecentNotifications :many
@@ -52,7 +58,7 @@ DELETE FROM saved_search_match WHERE saved_search_id = sqlc.arg(search_id) AND N
 UPDATE saved_search SET evaluated_at = sqlc.arg(now)::timestamptz WHERE id = $1;
 
 -- name: MatchLabels :many
-SELECT ac.asset_id, ac.kind, ac.key, ac.status_code, ac.title FROM asset_current ac WHERE ac.asset_id = ANY(sqlc.arg(assets)::uuid[])
+SELECT ac.key, ac.status_code, ac.title FROM asset_current ac WHERE ac.asset_id = ANY(sqlc.arg(assets)::uuid[])
 ORDER BY ac.key;
 
 -- name: GetHealthState :one

@@ -2,6 +2,7 @@
 	import '@fontsource-variable/inter';
 	import '@fontsource-variable/jetbrains-mono';
 	import '../app.css';
+	import '../controls.css';
 	import { page } from '$app/state';
 	import Header from '#lib/components/Header.svelte';
 

@@ -115,3 +115,24 @@ func TestChangingTheKeyEndsSessions(t *testing.T) {
 		t.Errorf("old session under a new key = %d, want 401", got)
 	}
 }
+
+// public_url may be written in any case or with its default port: the browser
+// never sends it that way.
+func TestOriginIsTheBrowsers(t *testing.T) {
+	for publicURL, want := range map[string]string{
+		"https://Recon.Example.com":       "https://recon.example.com",
+		"https://recon.example.com:443/":  "https://recon.example.com",
+		"http://localhost:80":             "http://localhost",
+		"http://localhost:8080":           "http://localhost:8080",
+		"https://recon.example.com:80":    "https://recon.example.com:80",
+		"https://recon.example.com/recon": "https://recon.example.com",
+	} {
+		a, err := NewAuth(testKey, publicURL)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a.origin != want {
+			t.Errorf("%s: origin %s, want %s", publicURL, a.origin, want)
+		}
+	}
+}

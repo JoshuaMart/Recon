@@ -32,10 +32,7 @@ var ErrBadReport = errors.New("the report is refused")
 // headers, never in a URL that lands in access logs.
 func (s *Scheduler) JobArgs(r sqlcgen.Run, req Request) []string {
 	base := strings.TrimRight(s.CallbackURL, "/") + "/runs/" + r.ID.String()
-	deadline := s.now().Add(s.Timeout + deadlineMargin)
-	if r.Deadline != nil {
-		deadline = *r.Deadline
-	}
+	deadline := *r.Deadline // set by the claim
 	args := []string{"--stages", req.Stages, "--ports", req.Ports, "--timeout", req.Timeout}
 	if req.Domain != "" {
 		args = append(args, "-d", req.Domain)
@@ -70,20 +67,22 @@ func redact(args []string) []string {
 }
 
 // startJob starts the job of a claimed run. The run stays running until its
-// report arrives, its job fails, or its deadline passes.
+// report arrives, its job fails, or its deadline passes. Shutting down does
+// not cancel the start: the platform may have taken it, and a job outlives
+// this process.
 func (s *Scheduler) startJob(callCtx context.Context, r sqlcgen.Run) {
 	ctx := context.WithoutCancel(callCtx)
 	log := s.Log.With("run", r.ID, "kind", r.Kind)
-	req, _, err := s.request(ctx, r)
+	req, err := s.request(ctx, r)
 	if err != nil {
-		s.finish(ctx, r, "failed", err.Error(), nil, nil)
+		s.fail(ctx, r, err.Error())
 		log.ErrorContext(ctx, "run not started", "err", err)
 		return
 	}
 	args := s.JobArgs(r, req)
-	id, err := s.Jobs.Start(callCtx, args)
+	id, err := s.Jobs.Start(ctx, args)
 	if err != nil {
-		s.finish(ctx, r, "failed", err.Error(), nil, nil)
+		s.fail(ctx, r, err.Error())
 		log.ErrorContext(ctx, "job not started", "err", err)
 		return
 	}
@@ -94,7 +93,7 @@ func (s *Scheduler) startJob(callCtx context.Context, r sqlcgen.Run) {
 		if stopErr := s.Jobs.Stop(ctx, id); stopErr != nil {
 			log.ErrorContext(ctx, "stopping an unrecorded job", "job", id, "err", stopErr)
 		}
-		s.finish(ctx, r, "failed", "the job could not be recorded: "+err.Error(), nil, nil)
+		s.fail(ctx, r, "the job could not be recorded: "+err.Error())
 		return
 	}
 	log.InfoContext(ctx, "job started", "job", id, "args", redact(args))
@@ -132,7 +131,7 @@ func (s *Scheduler) watchJobs(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		s.finish(ctx, r, "failed", msg, nil, nil)
+		s.fail(ctx, r, msg)
 		s.Log.WarnContext(ctx, "job failed", "run", j.ID, "job", *j.ExternalID, "reason", msg)
 	}
 	return nil
@@ -198,8 +197,7 @@ func (s *Scheduler) Deliver(ctx context.Context, id uuid.UUID, raw []byte) (inge
 	}
 	sum, err := s.ingest(ctx, r, apex, raw)
 	if errors.Is(err, ErrBadReport) {
-		s.finish(ctx, r, "failed", err.Error(), nil, nil)
-		return ingest.Summary{}, err
+		s.fail(ctx, r, err.Error())
 	}
 	if err != nil {
 		// ErrRunClosed included: timed out while the report was read, the
@@ -207,8 +205,5 @@ func (s *Scheduler) Deliver(ctx context.Context, id uuid.UUID, raw []byte) (inge
 		return ingest.Summary{}, err
 	}
 	s.Log.InfoContext(ctx, "job report ingested", "run", id, "summary", sum)
-	if s.OnIngested != nil {
-		s.OnIngested()
-	}
 	return sum, nil
 }

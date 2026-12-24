@@ -24,11 +24,10 @@ type Jobs interface {
 	Stop(ctx context.Context, id string) error
 }
 
-// JobState is what the platform says of an execution. An unknown state is
-// neither running nor failed: the run is left to its deadline.
+// JobState is what the platform says of an execution. One that runs, or whose
+// state is unknown, neither ended nor failed: the run is left to its deadline.
 type JobState struct {
-	Running bool
-	Ended   bool
+	Ended bool
 	// Failed is an ending that delivered nothing the platform knows of:
 	// failed, canceled, interrupted. A zero exit is not one: its report is
 	// on its way or in.
@@ -50,13 +49,12 @@ type Scaleway struct {
 	Region   string
 	JobID    string
 	Secret   string
-	HTTP     *http.Client
 }
 
 const scalewayAPI = "/serverless-jobs/v1alpha2/regions/"
 
-// defaultClient is shared, so connections to the API are reused.
-var defaultClient = &http.Client{Timeout: 30 * time.Second}
+// scalewayClient is shared, so connections to the API are reused.
+var scalewayClient = &http.Client{Timeout: 30 * time.Second}
 
 func (s *Scaleway) url(path string) string {
 	return strings.TrimRight(s.Endpoint, "/") + scalewayAPI + url.PathEscape(s.Region) + path
@@ -82,14 +80,9 @@ func (s *Scaleway) call(ctx context.Context, method, path string, body any) ([]b
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	client := s.HTTP
-	if client == nil {
-		client = defaultClient
-	}
-	res, err := client.Do(req) //nolint:gosec // the Scaleway API from the config
+	res, err := scalewayClient.Do(req) //nolint:gosec // the Scaleway API from the config
 	if err != nil {
-		var ue *url.Error
-		if errors.As(err, &ue) {
+		if ue, ok := errors.AsType[*url.Error](err); ok {
 			return nil, fmt.Errorf("%s %s: %w", method, path, ue.Err)
 		}
 		return nil, err
@@ -100,18 +93,10 @@ func (s *Scaleway) call(ctx context.Context, method, path string, body any) ([]b
 		return nil, err
 	}
 	if res.StatusCode >= 300 {
-		return payload, &APIError{Status: res.StatusCode, Body: string(bytes.TrimSpace(payload))}
+		return nil, fmt.Errorf("scaleway answered %d: %s", res.StatusCode, bytes.TrimSpace(payload))
 	}
 	return payload, nil
 }
-
-// APIError is a refusal from the platform, with what it said.
-type APIError struct {
-	Status int
-	Body   string
-}
-
-func (e *APIError) Error() string { return fmt.Sprintf("scaleway answered %d: %s", e.Status, e.Body) }
 
 // Start runs the definition with this run's arguments.
 func (s *Scaleway) Start(ctx context.Context, args []string) (string, error) {
@@ -134,11 +119,6 @@ func (s *Scaleway) Start(ctx context.Context, args []string) (string, error) {
 	return out.Runs[0].ID, nil
 }
 
-var (
-	jobEnded  = map[string]bool{"succeeded": true, "failed": true, "canceled": true, "interrupted": true}
-	jobFailed = map[string]bool{"failed": true, "canceled": true, "interrupted": true}
-)
-
 // State reads one job run.
 func (s *Scaleway) State(ctx context.Context, id string) (JobState, error) {
 	payload, err := s.call(ctx, http.MethodGet, "/job-runs/"+url.PathEscape(id), nil)
@@ -153,9 +133,12 @@ func (s *Scaleway) State(ctx context.Context, id string) (JobState, error) {
 	if err := json.Unmarshal(payload, &run); err != nil {
 		return JobState{}, fmt.Errorf("reading the job run: %w", err)
 	}
-	st := JobState{Running: run.State == "running", Ended: jobEnded[run.State], Failed: jobFailed[run.State], ExitCode: run.ExitCode}
-	if st.Failed {
-		st.Reason = run.State
+	st := JobState{ExitCode: run.ExitCode}
+	switch run.State {
+	case "succeeded":
+		st.Ended = true
+	case "failed", "canceled", "interrupted":
+		st.Ended, st.Failed, st.Reason = true, true, run.State
 		if run.Reason != "" {
 			st.Reason += ", " + run.Reason
 		}

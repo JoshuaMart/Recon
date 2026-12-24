@@ -7,9 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -30,15 +30,14 @@ const (
 
 // Asset is what an upsert describes.
 type Asset struct {
-	ProgramID uuid.UUID
-	Kind      string
-	Key       string
-	Host      string
-	Port      int // 0 when the kind has none
-	Scheme    string
-	Parent    *uuid.UUID
-	Wildcard  *uuid.UUID
-	Source    string
+	Kind     string
+	Key      string
+	Host     string
+	Port     int // 0 when the kind has none
+	Scheme   string
+	Parent   *uuid.UUID
+	Wildcard *uuid.UUID
+	Source   string
 	// Path is the lineage of the first appearance. It is kept as written.
 	Path []map[string]any
 	// Lifecycle is the state a new asset starts in.
@@ -71,43 +70,50 @@ type Writer struct {
 // Upsert creates or sights an asset, classifies it against the rules in force,
 // and records the creation or a scope move as a change.
 func (w *Writer) Upsert(ctx context.Context, a Asset) (Written, error) {
-	status := w.Classifier.Classify(scope.Target{Kind: a.Kind, Key: a.Key, Host: a.Host, Port: a.Port, Scheme: a.Scheme})
-	path, err := json.Marshal(nonNil(a.Path))
+	status := w.Classifier.Classify(scope.Target{Kind: a.Kind, Key: a.Key, Host: a.Host, Port: a.Port})
+	if a.Path == nil {
+		a.Path = []map[string]any{} // an empty lineage, not a JSON null
+	}
+	path, err := json.Marshal(a.Path)
 	if err != nil {
 		return Written{}, err
 	}
 	row, err := w.Q.UpsertAsset(ctx, sqlcgen.UpsertAssetParams{
-		ProgramID: w.ProgramID, Kind: a.Kind, Key: a.Key, Host: a.Host, Port: optInt(a.Port), Scheme: optStr(a.Scheme),
+		ProgramID: w.ProgramID, Kind: a.Kind, Key: a.Key, Host: a.Host, Port: optPort(a.Port), Scheme: optStr(a.Scheme),
 		ParentAssetID: a.Parent, WildcardID: a.Wildcard, DiscoverySource: a.Source, DiscoveryPath: path,
 		ScopeStatus: status, Now: w.Now, Sighting: a.Sighting,
 	})
 	if err != nil {
 		return Written{}, fmt.Errorf("asset %s %s: %w", a.Kind, a.Key, err)
 	}
-	isNew := row.OldScopeStatus == ""
-	if isNew {
-		if err := w.Q.InsertAssetCurrent(ctx, sqlcgen.InsertAssetCurrentParams{
-			AssetID: row.ID, ProgramID: w.ProgramID, Kind: a.Kind, Key: a.Key, Host: a.Host,
-			Port: optInt(a.Port), Scheme: optStr(a.Scheme), ScopeStatus: status, Lifecycle: a.Lifecycle, Now: w.Now,
-		}); err != nil {
-			return Written{}, err
-		}
-		if err := w.change(ctx, row.ID, "new_asset", "", nil, map[string]any{"kind": a.Kind, "key": a.Key, "source": a.Source}); err != nil {
-			return Written{}, err
-		}
-		return Written{ID: row.ID, New: true, Scope: status}, nil
+	if row.Inserted {
+		return Written{ID: row.ID, New: true, Scope: status}, w.created(ctx, row.ID, a, status)
 	}
-	if a.Sighting || row.OldScopeStatus != status {
+	moved := row.OldScopeStatus != status
+	if a.Sighting || moved {
 		if err := w.Q.TouchAssetCurrent(ctx, sqlcgen.TouchAssetCurrentParams{AssetID: row.ID, ScopeStatus: status, Sighting: a.Sighting, Now: w.Now}); err != nil {
 			return Written{}, err
 		}
 	}
-	if row.OldScopeStatus != status {
-		if err := w.change(ctx, row.ID, "scope_changed", "", map[string]any{"scope": row.OldScopeStatus}, map[string]any{"scope": status}); err != nil {
+	// Created by a transaction this one waited for: its status was never read,
+	// so there is no move to tell.
+	if moved && row.OldScopeStatus != "" {
+		if err := w.Change(ctx, row.ID, "scope_changed", "", map[string]any{"scope": row.OldScopeStatus}, map[string]any{"scope": status}); err != nil {
 			return Written{}, err
 		}
 	}
 	return Written{ID: row.ID, Scope: status}, nil
+}
+
+// created writes the current state and the change of an asset just inserted.
+func (w *Writer) created(ctx context.Context, id uuid.UUID, a Asset, status string) error {
+	if err := w.Q.InsertAssetCurrent(ctx, sqlcgen.InsertAssetCurrentParams{
+		AssetID: id, ProgramID: w.ProgramID, Kind: a.Kind, Key: a.Key, Host: a.Host,
+		Port: optPort(a.Port), Scheme: optStr(a.Scheme), ScopeStatus: status, Lifecycle: a.Lifecycle, Now: w.Now,
+	}); err != nil {
+		return err
+	}
+	return w.Change(ctx, id, "new_asset", "", nil, map[string]any{"kind": a.Kind, "key": a.Key, "source": a.Source})
 }
 
 // SetLifecycle moves an asset to state and records the move. It does nothing
@@ -123,7 +129,7 @@ func (w *Writer) SetLifecycle(ctx context.Context, id uuid.UUID, state string) e
 	if err := w.Q.SetLifecycle(ctx, sqlcgen.SetLifecycleParams{AssetID: id, Lifecycle: state, Now: w.Now}); err != nil {
 		return err
 	}
-	return w.change(ctx, id, "lifecycle_changed", "", map[string]any{"lifecycle": cur.Lifecycle}, map[string]any{"lifecycle": state})
+	return w.Change(ctx, id, "lifecycle_changed", "", map[string]any{"lifecycle": cur.Lifecycle}, map[string]any{"lifecycle": state})
 }
 
 // Observed is what writing an observation did.
@@ -169,10 +175,6 @@ func (w *Writer) Observe(ctx context.Context, assetID uuid.UUID, layer, outcome 
 
 // Change records one change on an asset.
 func (w *Writer) Change(ctx context.Context, assetID uuid.UUID, kind, layer string, before, after any) error {
-	return w.change(ctx, assetID, kind, layer, before, after)
-}
-
-func (w *Writer) change(ctx context.Context, assetID uuid.UUID, kind, layer string, before, after any) error {
 	b, err := marshalOpt(before)
 	if err != nil {
 		return err
@@ -207,18 +209,15 @@ func HostAsset(name string) (kind, key string) {
 
 // ServiceKey is host:port/tcp, with an IPv6 host in brackets.
 func ServiceKey(host string, port int) string {
-	if strings.Contains(host, ":") {
-		host = "[" + host + "]"
-	}
-	return host + ":" + strconv.Itoa(port) + "/tcp"
+	return net.JoinHostPort(host, strconv.Itoa(port)) + "/tcp"
 }
 
-func optInt(v int) *int32 {
+// optPort is nil for a kind without a port.
+func optPort(v int) *int32 {
 	if v == 0 {
 		return nil
 	}
-	n := int32(v) //nolint:gosec // ports are bounded to 65535 by every caller
-	return &n
+	return new(int32(v)) //nolint:gosec // ports are bounded to 65535 by every caller
 }
 
 func optStr(v string) *string {
@@ -227,12 +226,3 @@ func optStr(v string) *string {
 	}
 	return &v
 }
-
-func nonNil(p []map[string]any) []map[string]any {
-	if p == nil {
-		return []map[string]any{}
-	}
-	return p
-}
-
-func isNoRows(err error) bool { return errors.Is(err, pgx.ErrNoRows) }

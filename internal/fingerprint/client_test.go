@@ -28,7 +28,7 @@ func TestScanTellsTheTargetFromTheRenderer(t *testing.T) {
 			w.WriteHeader(tc.status)
 			_, _ = w.Write([]byte(tc.body))
 		}))
-		_, _, err := NewClient(srv.URL, time.Second).Scan(context.Background(), "https://x.example/")
+		_, err := NewClient(srv.URL, time.Second).Scan(context.Background(), "https://x.example/")
 		srv.Close()
 		if got := errors.Is(err, ErrUnreachable); got != (tc.reason != "") {
 			t.Errorf("%d %s: unreachable = %v (%v), want %v", tc.status, tc.body, got, err, tc.reason != "")
@@ -37,5 +37,26 @@ func TestScanTellsTheTargetFromTheRenderer(t *testing.T) {
 		if tc.reason != "" && Reason(err) != tc.reason {
 			t.Errorf("%s: reason %q, want %q", tc.body, Reason(err), tc.reason)
 		}
+	}
+}
+
+// A page can put a NUL in its title, which PostgreSQL does not store: the
+// result could never be written, and the target was rendered again without end.
+func TestScanDropsNUL(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"chain":[{"url":"https://x.example/","status_code":200,"title":"a\u0000\u0000b\\u0000c"}],
+			"technologies":[{"name":"PHP","proof":{"body":"\u0000<?php"}}]}`))
+	}))
+	defer srv.Close()
+	r, err := NewClient(srv.URL, time.Second).Scan(context.Background(), "https://x.example/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// An escaped backslash before u0000 is text, not a NUL.
+	if got := *r.Chain[0].Title; got != `ab\u0000c` {
+		t.Errorf("title = %q", got)
+	}
+	if got := string(r.Technologies[0].Proof); got != `{"body":"<?php"}` {
+		t.Errorf("proof = %s", got)
 	}
 }

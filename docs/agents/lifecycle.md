@@ -28,9 +28,9 @@ flowchart LR
 | `Retry` | moves the date of a stage that measured nothing, counts nothing |
 
 `Writer.Settle` (`internal/inventory/settle.go`) is the only caller that ties them together. It reads the
-layers, applies, writes the state and its change, then the dates.
+layers, applies (`applyOutcomes`), writes the state and its change, then the dates (`schedule`).
 
-`main.go` builds the cadences from `DefaultCadences` and overrides `Resolve`, `Full` and `Dormant` only. The
+`cmd/recon/serve.go` builds the cadences from `DefaultCadences` and overrides `Resolve`, `Full` and `Dormant` only. The
 curves, `Promote`, `FullFloor`, `GiveUp`, `Jitter` and the thresholds are constants.
 
 ## Counters
@@ -52,7 +52,7 @@ curves, `Promote`, `FullFloor`, `GiveUp`, `Jitter` and the thresholds are consta
   A service needs `http` and `fingerprint`, and an observer that never ran does not count as failing.
   Without a Fingerprinter, no service becomes `unobservable`.
 
-The outcomes come from `internal/ingest/qualify.go`, `services` in `ingest.go`, and `DeadOrigin`: see
+The outcomes come from `internal/ingest`: `qualify.go`, `missing` in `service.go`, and `DeadOrigin`. See
 [Ingestion](ingestion.md).
 
 ## Who may move what
@@ -62,7 +62,7 @@ The outcomes come from `internal/ingest/qualify.go`, `services` in `ingest.go`, 
 | a verification or candidate run (`Settle` with `Verify`) | anything the verdict says |
 | a recon (`Settle` without) | `candidate` or `archived` to `active`, nothing else. An `ok` still resets the counters, so a `flapping` host seen alive waits for its next probe to be `active` |
 | a render (`Settle` on `fingerprint`, `Verify` true) | a declared URL to `active`, a service to or from `unobservable` |
-| `followHost`, when a host is `inactive` after a pass | its services to `inactive`, without touching their counters |
+| `followHost`, when a host is `inactive` after a verification or candidate run | its services to `inactive`, without touching their counters |
 | `Schedule`, through `Plan.Archive` | `candidate` to `archived` |
 | `archiveStale`, every scheduler pass, verification on or off | `inactive` and `unobservable` to `archived` |
 | the CT writer | `archived` to `candidate`: see [CT](ct.md) |
@@ -89,7 +89,7 @@ A target missing from the report is settled with no outcome, like one listed but
 fails or times out moves nothing: its hosts stay due, and the program waits before its next run
 ([Runs](runs.md#the-queue)).
 
-Selection is `enqueueVerification` in `internal/runs/scheduler.go`. A partial unique index allows one queued
+Selection is `enqueueDue` in `internal/runs/queue.go`. A partial unique index allows one queued
 or running verification, so the insert is attempted on every pass and usually does nothing. Hosts in the CT
 lane are excluded from it, and have their own queries.
 

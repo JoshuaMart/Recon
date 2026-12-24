@@ -69,13 +69,13 @@ func TestStateReadsTheEnding(t *testing.T) {
 		_, _ = w.Write([]byte(answers[strings.TrimPrefix(r.URL.Path, "/serverless-jobs/v1alpha2/regions/fr-par")]))
 	})
 	for id, want := range map[string]JobState{
-		"a": {Running: true},
+		"a": {},
 		"b": {Ended: true, Failed: true, Reason: "failed, exit code 3"},
 		"c": {Ended: true},
 		"d": {},
 	} {
 		got, err := s.State(context.Background(), id)
-		if err != nil || got.Running != want.Running || got.Ended != want.Ended || got.Failed != want.Failed || got.Reason != want.Reason {
+		if err != nil || got.Ended != want.Ended || got.Failed != want.Failed || got.Reason != want.Reason {
 			t.Errorf("%s = %+v %v, want %+v", id, got, err, want)
 		}
 	}

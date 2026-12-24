@@ -40,21 +40,3 @@ func TestClassify(t *testing.T) {
 		}
 	}
 }
-
-func TestURLHostPort(t *testing.T) {
-	for in, want := range map[string]struct {
-		host string
-		port int
-	}{
-		"https://a.com/x":           {"a.com", 443},
-		"http://a.com/":             {"a.com", 80},
-		"https://a.com:8443/":       {"a.com", 8443},
-		"https://[2606:4700::1]/":   {"2606:4700::1", 443},
-		"https://[2606:4700::1]:8/": {"2606:4700::1", 8},
-	} {
-		h, p, ok := urlHostPort(in)
-		if !ok || h != want.host || p != want.port {
-			t.Errorf("urlHostPort(%q) = %q %d %v", in, h, p, ok)
-		}
-	}
-}

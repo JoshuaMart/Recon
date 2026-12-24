@@ -46,7 +46,7 @@ func (s *server) jobError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, runs.ErrBadReport):
 		writeError(w, http.StatusBadRequest, "bad_report", err.Error())
 	default:
-		s.internal(w, r, err)
+		s.fail(w, r, err)
 	}
 }
 

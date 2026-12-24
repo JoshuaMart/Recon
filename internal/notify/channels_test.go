@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"unicode/utf8"
 )
@@ -42,5 +43,33 @@ func TestDiscordFitsItsLimit(t *testing.T) {
 		if len(m.Link) < 100 && !strings.HasSuffix(content, m.Link) {
 			t.Errorf("%s: the link was lost", name)
 		}
+	}
+}
+
+// A redirect that turns the POST into a GET drops the message and can still
+// answer 200: it is a failure, not a delivery.
+func TestARedirectThatDropsTheMessageIsAFailure(t *testing.T) {
+	var got atomic.Int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("/moved", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/hook", http.StatusMovedPermanently)
+	})
+	mux.HandleFunc("/kept", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/hook", http.StatusPermanentRedirect)
+	})
+	mux.HandleFunc("/hook", func(_ http.ResponseWriter, r *http.Request) {
+		var m Message
+		if r.Method == http.MethodPost && json.NewDecoder(r.Body).Decode(&m) == nil && m.Title == "x is back" {
+			got.Add(1)
+		}
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	m := Message{Title: "x is back"}
+	if err := (Webhook{URL: srv.URL + "/moved"}).Send(context.Background(), m); err == nil || got.Load() != 0 {
+		t.Errorf("a 301 answered %v, received %d", err, got.Load())
+	}
+	if err := (Webhook{URL: srv.URL + "/kept"}).Send(context.Background(), m); err != nil || got.Load() != 1 {
+		t.Errorf("a 308 keeps the message: %v, received %d", err, got.Load())
 	}
 }

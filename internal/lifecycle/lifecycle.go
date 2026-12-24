@@ -15,7 +15,9 @@ const (
 	Archived     = "archived"
 )
 
-// Outcomes, as on observations.
+// Outcomes, as stored on observations: ok the target is there, fail it
+// answered with an absence (the only kind that can lead to a death), error
+// nothing conclusive was obtained.
 const (
 	OK    = "ok"
 	Fail  = "fail"
@@ -95,14 +97,12 @@ var Observers = map[string][]string{
 // Verdict is the asset's state from its layers. okNow tells whether a layer
 // answered ok in this pass, which is the only thing that revives a candidate,
 // an inactive or an archived asset: a service that died with its host has
-// clean counters, and one inconclusive result says nothing of it. The worst layer with an opinion wins, and the fingerprint layer never
-// moves an asset toward a death.
+// clean counters, and one inconclusive result says nothing of it. The worst
+// layer with an opinion wins, and the fingerprint layer never moves an asset
+// toward a death.
 func Verdict(kind, current string, layers map[string]Layer, okNow bool, now time.Time) string {
-	switch current {
-	case Candidate, Inactive, Archived:
-		if !okNow {
-			return current
-		}
+	if !okNow && (current == Candidate || current == Inactive || current == Archived) {
+		return current
 	}
 	worst := healthy
 	for name, l := range layers {

@@ -4,6 +4,8 @@ package scope
 
 import (
 	"fmt"
+	"net/netip"
+	"net/url"
 	"strings"
 
 	"github.com/JoshuaMart/recon/internal/canon"
@@ -35,10 +37,8 @@ func ParseRule(kind, matcher, pattern string) (Rule, error) {
 	if kind != Include && kind != Exclude {
 		return Rule{}, fmt.Errorf("kind %q is not include or exclude", kind)
 	}
-	var (
-		p   string
-		err error
-	)
+	var p string
+	var err error
 	switch matcher {
 	case Apex:
 		if strings.HasPrefix(strings.TrimSpace(pattern), "*") {
@@ -51,11 +51,9 @@ func ParseRule(kind, matcher, pattern string) (Rule, error) {
 	case URLPrefix:
 		p, err = canon.URL(pattern)
 	case CIDR:
-		var n interface{ String() string }
+		var n netip.Prefix
 		n, err = canon.Prefix(pattern)
-		if err == nil {
-			p = n.String()
-		}
+		p = n.String()
 	default:
 		return Rule{}, fmt.Errorf("matcher %q is not one of apex, fqdn, url_prefix, cidr", matcher)
 	}
@@ -115,21 +113,19 @@ func FromScopeValue(value, typ string, inScope bool) (rule Rule, reason string) 
 // fromURL keeps a URL as a url_prefix only when it names a path or a port. A
 // bare root on the default port (https://www.example.com/) names the host.
 func fromURL(kind, v string) (Rule, string) {
-	u, err := canon.URL(v)
+	c, err := canon.URL(v)
 	if err != nil {
 		return Rule{}, err.Error()
 	}
-	_, rest, _ := strings.Cut(u, "://")
-	host, path, _ := strings.Cut(rest, "/")
-	hasPort := strings.Contains(host, ":")
-	if strings.HasPrefix(host, "[") {
-		hasPort = strings.Contains(host, "]:")
+	u, err := url.Parse(c)
+	if err != nil {
+		return Rule{}, err.Error()
 	}
-	if path != "" || hasPort {
-		return Rule{Kind: kind, Matcher: URLPrefix, Pattern: u}, ""
+	if u.Path != "/" || u.Port() != "" {
+		return Rule{Kind: kind, Matcher: URLPrefix, Pattern: c}, ""
 	}
-	if n, err := canon.Prefix(strings.Trim(host, "[]")); err == nil {
+	if n, err := canon.Prefix(u.Hostname()); err == nil {
 		return Rule{Kind: kind, Matcher: CIDR, Pattern: n.String()}, ""
 	}
-	return Rule{Kind: kind, Matcher: FQDN, Pattern: host}, ""
+	return Rule{Kind: kind, Matcher: FQDN, Pattern: u.Hostname()}, ""
 }

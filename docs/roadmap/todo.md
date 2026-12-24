@@ -22,6 +22,7 @@ file it is in.
 | Should the hosts view export hosts? | CSV and JSON list the matching services |
 | Should inactive assets of a paused program be archived? | yes, after `verification.archive_after` |
 | Is a name that exists without an address `active` on a recon? | yes, as for a verification |
+| Is a sweep where everything timed out an `http_changed`? | yes: once when the service stops answering, and once more with a render when it is back. Ports are not reported closed in that case |
 | Should a declared URL die with its service? | it stays `active` for good: it has no HTTP result of its own |
 | Is `runner.grace` worth keeping? | a run is closed at its deadline, so the longer token is refused with a `409` |
 | Which settings should `.env` offer? | `runner.slots`, `fastrecon.slots`, `verification.batch`, `ct.max_per_hour`, `ct.reload` need an edit of the Compose file |
@@ -48,14 +49,6 @@ file it is in.
 
 | What | Where |
 |---|---|
-| Dead code | `ingest.DefaultSignatures`, the query `CountWildcardAssets`, `JobState.Running`, the second `..` check of `parser.value`, three fields of `render.Outcome`, the raw bytes of `Client.Scan` |
-| A lock with no effect: the query runs outside a transaction | `DueNotifications` |
-| An index no query uses | `asset_current_suffix` |
-| Near duplicates | `enqueueVerification` and `enqueueCandidate`; `config.DeadOrigin` and `ingest.Signature`; the outcome constants of `ingest` and `lifecycle` |
+| Two types for one thing | `config.DeadOrigin` and `ingest.Signature` |
 | Lists copied by hand from Go to the interface | see [Interface](../agents/interface.md#lists-kept-in-step-by-hand) |
-| Stale text | the header of `compose.yaml` ("FastRecon is not a service here"); `RunJobs` in `internal/api/server.go`; "any value can be overridden" in `config.example.yml`, false for lists |
-| Undocumented variables | `FASTRECON_TIMEOUT`, `RECON_VERSION`, `FINGERPRINTER_PORT`, `CERTSTREAM_PORT`, `CHROME_IMAGE`, `FINGERPRINTER_IMAGE` in `.env.example`, whose `host.docker.internal` only works in the local stack |
 | Recorded but never shown | a run's job ID and runner: `runView` in `internal/api/runs.go` |
-| Production has no `make` target for backup, check and restore | `Makefile` |
-| `sqlc vet` runs in CI only | `make check` |
-| `var/geoip` and `config.yml` enter the build context | `.dockerignore` |
