@@ -49,7 +49,7 @@
 		if (health.database === 'unreachable') return 'Database unreachable';
 		const down = [];
 		if (health.sync === 'failing') down.push('sync failing');
-		if (health.render === 'unreachable') down.push('Fingerprinter unreachable');
+		if (health.render === 'unreachable') down.push('Chrome unreachable');
 		return down.length ? down.join(' · ') : 'All services up';
 	});
 </script>

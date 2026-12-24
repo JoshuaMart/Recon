@@ -20,7 +20,8 @@ func (d *Dispatcher) healthDue(now time.Time) bool {
 	return true
 }
 
-// checkHealth asks the renderer for its version. Down, it pauses everything,
+// checkHealth asks whether the browsers answer, and for the version of the
+// library that drives them. Down, it pauses everything,
 // which is a state and not an error: up is false.
 func (d *Dispatcher) checkHealth(ctx context.Context, now time.Time) (up bool, err error) {
 	hctx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -36,7 +37,7 @@ func (d *Dispatcher) checkHealth(ctx context.Context, now time.Time) (up bool, e
 	d.mu.Unlock()
 	if down != nil {
 		if report {
-			d.Log.WarnContext(ctx, "fingerprinter unreachable, renders paused", "err", down)
+			d.Log.WarnContext(ctx, "browsers unreachable, renders paused", "err", down)
 		}
 		return false, nil
 	}

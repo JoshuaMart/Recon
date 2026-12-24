@@ -31,7 +31,8 @@ tech:nginx@<1.25 status:2xx port:8080,8443 -cdn:cloudflare
 
 ## Quick start
 
-You need Docker with Compose v2, and make.
+You need Docker with Compose v2, make, and a key that reads the Fingerprinter: its repository is private, so
+[only its owner can build Recon](docs/guide/operations.md#the-fingerprinter-key) for now.
 
 ```sh
 git clone https://github.com/JoshuaMart/Recon.git && cd Recon
@@ -61,7 +62,7 @@ flowchart LR
   SE[ScopesExtractor] -->|scopes| R[Recon]
   CT[certstream] -->|new certificates| R
   R <-->|runs| FR[FastRecon]
-  R <-->|renders| FP[Fingerprinter]
+  R <-->|renders| CH[Chrome]
   R <--> DB[(PostgreSQL)]
 ```
 
@@ -69,7 +70,7 @@ flowchart LR
 |---|---|
 | [ScopesExtractor](https://github.com/JoshuaMart/ScopesExtractor) | Program scopes from YesWeHack, HackerOne, Intigriti and Bugcrowd. Optional, runs apart |
 | [FastRecon](https://github.com/JoshuaMart/FastRecon) | Enumeration, DNS resolution, port scan, HTTP probe |
-| Fingerprinter | Browser rendering: technologies, versions, screenshot |
+| Chrome | Opens the pages. The [Fingerprinter](https://github.com/JoshuaMart/Fingerprinter), a library in Recon, drives it: technologies, versions, screenshot |
 | [certstream-server-go](https://github.com/d-rickyy-b/certstream-server-go) | Certificate Transparency feed |
 
 Everything but ScopesExtractor starts with `make up`. Production, on a VPS behind Traefik, is in

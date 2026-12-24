@@ -59,7 +59,7 @@ unseen changes of the current query. The navigation counts what is unseen, up to
 A window starts at its first event and takes whatever arrives before it closes. A message lists ten items,
 then how many more there are.
 
-The components watched, once a minute, are those you configured: FastRecon, the Fingerprinter, the scope
+The components watched, once a minute, are those you configured: FastRecon, the browsers, the scope
 sync, the certificate feed, and the disk of the screenshots (`screenshots.disk_threshold`).
 
 Nothing else notifies. If a port that opens or a technology that changes matters to you, make it a saved

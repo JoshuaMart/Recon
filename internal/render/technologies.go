@@ -2,8 +2,10 @@ package render
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 
+	"github.com/JoshuaMart/fingerprinter/model"
 	"github.com/google/uuid"
 
 	"github.com/JoshuaMart/recon/internal/fingerprint"
@@ -13,7 +15,7 @@ import (
 
 // technologies replaces the asset's set. With record, it writes one change per
 // difference.
-func technologies(ctx context.Context, q *sqlcgen.Queries, inv *inventory.Writer, id uuid.UUID, techs []fingerprint.Technology, record bool) error {
+func technologies(ctx context.Context, q *sqlcgen.Queries, inv *inventory.Writer, id uuid.UUID, techs []model.Technology, record bool) error {
 	old, err := q.ListTech(ctx, id)
 	if err != nil {
 		return err
@@ -56,10 +58,13 @@ func technologies(ctx context.Context, q *sqlcgen.Queries, inv *inventory.Writer
 	return nil
 }
 
-func putTech(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID, t fingerprint.Technology) error {
+func putTech(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID, t model.Technology) error {
 	var proof []byte
-	if len(t.Proof) > 0 && string(t.Proof) != "null" {
-		proof = t.Proof
+	if t.Proof != nil {
+		var err error
+		if proof, err = json.Marshal(t.Proof); err != nil {
+			return err
+		}
 	}
 	return q.PutTech(ctx, sqlcgen.PutTechParams{
 		AssetID: id, Name: t.Name, Category: t.Category, VersionRaw: t.Version,

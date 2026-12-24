@@ -9,8 +9,11 @@ RUN pnpm build
 
 FROM golang:1.27-alpine AS build
 WORKDIR /src
-COPY go.mod go.sum ./
-RUN go mod download
+RUN apk add --no-cache git openssh-client
+COPY go.mod go.sum deploy/download-modules.sh ./
+# Mounted for this step only: the key is in no layer.
+RUN --mount=type=secret,id=fingerprinter_key,required=true \
+	./download-modules.sh /run/secrets/fingerprinter_key
 COPY . .
 # The interface the binary embeds.
 COPY --from=web /web/build/ internal/ui/dist/

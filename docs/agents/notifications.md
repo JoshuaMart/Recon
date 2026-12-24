@@ -80,7 +80,7 @@ flowchart TD
 | works again, not announced | a clean row, no message |
 
 `serve.go` builds the list from the configuration, so an unconfigured component is never checked. The
-Fingerprinter's check reads the dispatcher's own state, not the service. The scope sync's reads the last
+check of Chrome reads the dispatcher's own state, not the browsers. The scope sync's reads the last
 error against the last success, a refused suspicious pass included, and fails when that state cannot be read:
 a fault must not announce a recovery. Each pass deletes the rows of components
 no check names, so one that left the configuration does not stay a problem.

@@ -9,10 +9,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JoshuaMart/fingerprinter/model"
+
 	"github.com/JoshuaMart/recon/internal/fingerprint"
 )
 
-var errGateway = errors.New("fingerprinter: 502 Bad Gateway")
+var errBrowser = errors.New("fingerprinter: scan: browser backend unreachable")
 
 // A page the renderer always fails on is put off after a few tries: first in
 // line, it would pause every other render, forever.
@@ -20,9 +22,9 @@ func TestAPageTheRendererFailsOnDoesNotStopTheOthers(t *testing.T) {
 	f := setup(t)
 	f.Max = 1
 	bad, good := f.service(t, "bad.example.com", time.Hour), f.service(t, "good.example.com", 0)
-	f.scanner.answer = func(_ context.Context, url string) (*fingerprint.Result, error) {
+	f.scanner.answer = func(_ context.Context, url string) (*model.Result, error) {
 		if url == "https://bad.example.com/" {
-			return nil, errGateway
+			return nil, errBrowser
 		}
 		return page(), nil
 	}
@@ -54,7 +56,7 @@ func TestAnAnswerEndsARowOfFaults(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := setup(t)
 			id := f.service(t, "a.example.com", 0)
-			for _, err := range []error{errGateway, errGateway, answer, errGateway, errGateway} {
+			for _, err := range []error{errBrowser, errBrowser, answer, errBrowser, errBrowser} {
 				f.scanner.answers(page(), err)
 				f.pass(t)
 				f.after(t, 6*time.Hour)
@@ -80,7 +82,7 @@ func TestAResultThatCannotBeWrittenStaysDue(t *testing.T) {
 	f.OnWritten = func() { written++ }
 	f.Writer.Storage = brokenStorage{f.files}
 	id := f.service(t, "a.example.com", 0)
-	f.scanner.answers(with(page(fingerprint.Technology{Name: "PHP"}), look(t, "left")), nil)
+	f.scanner.answers(with(page(model.Technology{Name: "PHP"}), look(t, "left")), nil)
 	f.pass(t)
 	f.scheduled(t, id, 0, 0)
 	if n := f.count(t, `SELECT (SELECT count(*) FROM observation) + (SELECT count(*) FROM asset_tech) + (SELECT count(*) FROM screenshot)`); n != 0 || written != 0 {

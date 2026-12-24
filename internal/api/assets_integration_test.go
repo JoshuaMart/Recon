@@ -147,7 +147,7 @@ func TestScreenshots(t *testing.T) {
 	for name, key := range map[string]string{"no row names it": "orphan.jpg", "not an image": "notes.txt", "its file is gone": "lost.jpg"} {
 		t.Run(name, func(t *testing.T) { c.refused("GET", "/api/screenshots/"+key, "", 404, "not_found") })
 	}
-	// Without a Fingerprinter there is no storage to read.
+	// Without a browser there is no storage to read.
 	serveStore(t, c.st, nil).refused("GET", "/api/screenshots/full.jpg", "", 404, "not_found")
 }
 

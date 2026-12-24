@@ -3,7 +3,7 @@
 #
 #   1. Nothing publishes a port. Traefik reaches recon over its own network; everything else
 #      is reachable only inside this project, psql and logs through `docker compose exec`.
-#   2. The browsers are on a network of their own with the fingerprinter, so the one process
+#   2. The browsers are on a network of their own with their relay, so the one process
 #      running code a target wrote reaches neither recon nor the database.
 #   3. Backups go to an absolute path on the host, outside the checkout a redeploy replaces.
 #   4. Logs are capped.
@@ -21,9 +21,9 @@ networks:
   # The database and what may reach it. No internet access.
   control:
     internal: true
-  # Recon's egress and its calls to the fingerprinter, the CT feed and FastRecon.
+  # Recon's egress and its calls to the browsers' relay, the CT feed and FastRecon.
   scan:
-  # The browsers and the fingerprinter driving them, nothing else.
+  # The browsers and their relay, nothing else.
   browser:
   # Traefik's network, created outside this project. Only recon joins it.
   traefik:
@@ -33,6 +33,11 @@ networks:
 volumes:
   pgdata:
   screenshots:
+
+secrets:
+  # Read by the build only: the deploy key of the Fingerprinter's private repository.
+  fingerprinter_key:
+    file: ${FINGERPRINTER_KEY_FILE:-../../var/fingerprinter.key}
 
 x-logging: &logging
   driver: json-file
@@ -109,6 +114,7 @@ services:
       dockerfile: deploy/compose/Dockerfile
       args:
         VERSION: ${RECON_VERSION:-prod}
+      secrets: [fingerprinter_key]
     environment:
       RECON_API_KEY: ${RECON_API_KEY:?set RECON_API_KEY in .env}
       # Derived from the route below, not configured twice: the session cookie is Secure
@@ -123,7 +129,7 @@ services:
       RECON_FASTRECON__API_TOKEN: ${FASTRECON_API_TOKEN:?set FASTRECON_API_TOKEN in .env}
       RECON_FASTRECON__TIMEOUT: ${FASTRECON_TIMEOUT:-30m}
       RECON_VERIFICATION__ENABLED: ${VERIFICATION_ENABLED:-false}
-      RECON_RENDER__URL: http://fingerprinter:3001
+      RECON_RENDER__BROWSERS: http://cdp:9221,http://cdp:9222,http://cdp:9223
       # Half the default: a VPS shared with other services drops captures at 20.
       RECON_RENDER__CONCURRENCY: ${RENDER_CONCURRENCY:-10}
       # Unset: the stack's feed. Set empty: CT off.
@@ -182,19 +188,19 @@ services:
   chrome-2: *chrome
   chrome-3: *chrome
 
-  # On both sides: recon calls it on scan, it drives the browsers on browser.
-  fingerprinter:
+  # Recon's way to the browsers, one port for each: recon opens a connection to
+  # them, and on a network they share they could open one to recon. It looks a
+  # browser up at each connection, so one recreated is found again.
+  cdp:
     networks: [scan, browser]
-    image: ${FINGERPRINTER_IMAGE:-ghcr.io/joshuamart/fingerprinter:latest}
+    image: ${SOCAT_IMAGE:-alpine/socat:1.8.1.3}
     logging: *logging
-    volumes:
-      - ./fingerprinter.yml:/app/config.yml:ro
-    # Restarted with the browsers: its connections to a recreated Chrome are
-    # dead, and its reconnects close the new one in a loop.
-    depends_on:
-      chrome-1: {condition: service_healthy, restart: true}
-      chrome-2: {condition: service_healthy, restart: true}
-      chrome-3: {condition: service_healthy, restart: true}
+    init: true
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        for i in 1 2 3; do socat TCP-LISTEN:922$$i,fork,reuseaddr TCP:chrome-$$i:9222 & done
+        wait
     restart: unless-stopped
 
   # CT candidates always run here, whatever the runner; recon and verification too with serve.

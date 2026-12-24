@@ -82,9 +82,13 @@ func (v Verification) validate(p *problems) {
 }
 
 func (r Render) validate(p *problems) {
-	p.check(r.URL == "" || absolute(r.URL, "http", "https"), "render.url %q must be an absolute http or https URL", r.URL)
-	p.check(r.Concurrency >= 1 && r.Timeout >= time.Second && r.Periodic >= time.Hour && r.Retry >= time.Minute,
-		"render: concurrency at least 1, timeout at least 1s, periodic at least 1h, retry at least 1m")
+	for _, b := range r.Browsers {
+		p.check(absolute(b, "http"), "render.browsers holds %q, not an absolute http URL", b)
+	}
+	p.check(r.UserAgent != "", "render.user_agent is required")
+	p.check(r.Concurrency >= 1 && r.PageTimeout >= time.Second && r.PageTimeout <= r.Timeout &&
+		r.Periodic >= time.Hour && r.Retry >= time.Minute,
+		"render: concurrency at least 1, page_timeout at least 1s and at most timeout, periodic at least 1h, retry at least 1m")
 }
 
 func (s Screenshots) validate(p *problems) {

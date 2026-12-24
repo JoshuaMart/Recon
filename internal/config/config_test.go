@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -57,6 +58,20 @@ func TestDurationsFromTheEnvironment(t *testing.T) {
 	}
 	if c.ScopesExtractor.Interval.String() != "15m0s" {
 		t.Errorf("interval = %v", c.ScopesExtractor.Interval)
+	}
+}
+
+// The stacks give the browsers in a variable, which has no other way to hold a list.
+func TestAListOfTextsFromTheEnvironment(t *testing.T) {
+	for value, want := range map[string][]string{
+		"http://chrome-1:9222,http://chrome-2:9222": {"http://chrome-1:9222", "http://chrome-2:9222"},
+		"http://chrome-1:9222":                      {"http://chrome-1:9222"},
+		"":                                          {}, // renders off
+	} {
+		c, err := load("", []string{"RECON_API_KEY=" + key, "RECON_DATABASE__URL=postgres://x", "RECON_RENDER__BROWSERS=" + value})
+		if err != nil || !slices.Equal(c.Render.Browsers, want) {
+			t.Errorf("%q = %q, %v, want %q", value, c.Render.Browsers, err, want)
+		}
 	}
 }
 

@@ -55,7 +55,7 @@ manual entries.
 | Render priority | every trigger from a scan is normal; only **Render now** is high | a service found through a certificate, or entered by hand, should pass a recon's thousand services |
 | Render queue estimate | the activity panel shows the queue, not its rate | how long until it drains |
 | Screenshots on S3 | local disk only | backups off the VPS, for the dumps too |
-| Autocompletion of technologies | the **Fields** panel lists fields, not values | the Fingerprinter serves its list at `GET /detections` |
+| Autocompletion of technologies | the **Fields** panel lists fields, not values | the Fingerprinter gives its list (`Detections`) |
 
 ## Later
 

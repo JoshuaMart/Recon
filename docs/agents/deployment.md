@@ -14,14 +14,14 @@ checks that each one parses.
 
 | Different on purpose | Local | Production |
 |---|---|---|
-| Entry | ports on `127.0.0.1`, for Recon, the Fingerprinter and certstream | no port. Traefik joins Recon on an external network |
+| Entry | ports on `127.0.0.1`, for Recon and certstream | no port. Traefik joins Recon on an external network |
 | `public_url` | `RECON_PUBLIC_URL` | built from `RECON_HOST`, so the route and the origin cannot differ |
 | `host.docker.internal` | mapped | not mapped: a ScopesExtractor on the same host needs another address |
 | Render concurrency | the default | halved, a shared VPS drops captures above |
 | certstream | free | `cpus`, `GOMAXPROCS` to the same value, and a low `cpu_shares` |
 | Capabilities of `recon` | the default ones | none |
 | Stop | 10 seconds, Docker's default | 45 seconds for Recon, 1 minute for PostgreSQL |
-| Images of the browsers and the Fingerprinter | fixed | `CHROME_IMAGE`, `FINGERPRINTER_IMAGE` |
+| Images of the browsers and their relay | fixed | `CHROME_IMAGE`, `SOCAT_IMAGE` |
 
 Same on purpose: the networks `control`, `scan` and `browser`, and the project name `recon`, so both use the
 same volumes on one host.
@@ -40,7 +40,8 @@ its `RECON_*` line is in the `environment` of `recon`. For one that the owner sh
 - Use `${X:-default}`, or `${X:?message}` when required. `CT_URL` has no colon (`${CT_URL-...}`): unset is the
   stack's feed, set and empty turns it off.
 - An empty variable still overrides the default. Pass one only for a setting that accepts being empty.
-- A list cannot come from a variable: `RECON_DISCOVERY__PORTS=80,443` fails the start.
+- Only a list of texts can come from a variable, separated by commas (`RECON_RENDER__BROWSERS`):
+  `RECON_DISCOVERY__PORTS=80,443` fails the start.
 - An unknown key, in the file or in the environment, is ignored without a warning.
 
 ## The image
@@ -52,22 +53,22 @@ interface in it, then a distroless image running as uid 65532.
   `http.addr` needs its `-url`.
 - `/data/screenshots` is created with the runtime user's ownership, which a named volume takes on first use.
   A bind mount there would not be writable.
-- `up --build` does not pull. The Fingerprinter, the browsers and FastRecon follow a moving tag, so they stay
+- `up --build` does not pull. The browsers and FastRecon follow a moving tag, so they stay
   at the version first pulled until `docker compose pull`.
 - No image is published: production builds from its checkout.
+- **The Fingerprinter is a private module.** `deploy/download-modules.sh` reads it with a deploy key, in the image and
+  in CI. The Dockerfile mounts the key as a build secret, for that step only.
 
 ## Order of start
 
 ```mermaid
 flowchart LR
   PG[postgres healthy] --> R[recon] & B[backup]
-  C[3 browsers healthy] --> F[fingerprinter]
 ```
 
-- `recon` does not wait for the Fingerprinter, FastRecon or certstream: each loop retries.
-- The Fingerprinter restarts with the browsers (`restart: true`). Its connections to a recreated browser are
-  dead, and its reconnections would close the new one in a loop.
-- `fingerprinter.yml`, `certstream.yml` and `backup.sh` are mounted, not built. A change to one does not
+- `recon` does not wait for the browsers, FastRecon or certstream: each loop retries. A browser recreated is
+  found again, by the relay at its next connection and by Recon with it.
+- `certstream.yml` and `backup.sh` are mounted, not built. A change to one does not
   recreate its container: restart the service.
 
 ## Isolation
@@ -75,13 +76,20 @@ flowchart LR
 | Network | On it | Internet |
 |---|---|---|
 | `control` | PostgreSQL, the backup, Recon | none (`internal: true`) |
-| `scan` | Recon, FastRecon, certstream, the Fingerprinter | yes |
-| `browser` | the browsers, the Fingerprinter | yes |
+| `scan` | Recon, FastRecon, certstream, the relay `cdp` | yes |
+| `browser` | the browsers, the relay `cdp` | yes |
 | `traefik`, production | Recon | Traefik's |
 
 Two properties matter: PostgreSQL is reached by Recon and the backup only, and the browsers, which run code
 from targets, reach neither. A service added to `control` breaks the first, one added to `browser` weakens the
 second.
+
+- **Recon drives the browsers and is not on their network.** Docker lets both ends of a network open
+  connections, so on `browser` a page could call Recon. `cdp` only relays from `scan` to the browsers: one port per
+  browser, since a DevTools address is only valid on the browser that gave it.
+- **Recon sends requests to targets, and reaches PostgreSQL.** They go through `probeClient`
+  (`internal/fingerprint/probes.go`), which refuses any address on a network Recon is attached to: see
+  [Rendering](rendering.md#pitfalls).
 
 `verify-isolation.sh` probes the running stack from inside the containers. **Each "cannot reach" sits next to
 a probe that must succeed**, so that a missing tool does not pass for isolation: keep that when adding one. It
@@ -120,6 +128,10 @@ together. One script serves the nightly loop, the Makefile and the integration t
 | `docs` | the site builds | `pnpm run docs:build` |
 | `secrets` | gitleaks on the whole history | the pre-commit hook, on what is staged |
 
+- **Go modules are never cached in CI** (`.github/actions/go-modules`, `skip-cache` for the linter). The repository is
+  public: a pull request from a fork can read the caches of `main`, and they would hold the source of the
+  Fingerprinter. An artifact, a pushed image or `pull_request_target` would leak it, or its key, as well.
+- The action deletes the key before the next step runs. A new job that builds Go code uses it, not `setup-go`.
 - No job is filtered by path: a required check that does not run stays pending forever.
 - The versions of golangci-lint and sqlc are pinned in `ci.yml` only. Go's is in `go.mod`, `ci.yml` and the
   Dockerfile.

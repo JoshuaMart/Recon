@@ -1,5 +1,5 @@
 ---
-description: The render dispatcher, how it adapts to the Fingerprinter, how a result is written, normalized and compared, and how screenshots are stored.
+description: The render dispatcher, how it drives the Fingerprinter library, how a result is written, normalized and compared, and how screenshots are stored.
 ---
 
 # Rendering
@@ -11,16 +11,18 @@ can be set: [Rendering](../guide/rendering.md).
 flowchart LR
   DB[(due renders)] --> P[Pass<br/>every 2 s]
   P -->|claim| G[goroutine]
-  G -->|POST /scan| FP[Fingerprinter]
+  G -->|Client.Scan| FP[Fingerprinter<br/>library]
+  FP <-->|CDP| CH[Chromes]
   FP -->|result| W[Writer.Result]
   FP -->|target silent| U[Writer.Unreachable]
-  FP -->|busy, faulty| X[pause,<br/>nothing written]
+  FP -->|browser lost| X[pause,<br/>nothing written]
   W & U --> DB
 ```
 
-`internal/fingerprint` is the client and the pure part (normalization, versions, images).
-`internal/render` holds the `Dispatcher` (`dispatcher.go`, how a render ended in `outcome.go`, the renderer's
-version in `health.go`) and the `Writer` (`writer.go`, then `technologies.go`, `screenshots.go` and `current.go`).
+`internal/fingerprint` is the only package that drives the library (`client.go`, `probes.go`), and the pure part
+(normalization, versions, images). The others use its result types, `model`.
+`internal/render` holds the `Dispatcher` (`dispatcher.go`, how a render ended in `outcome.go`, the health
+and the version in `health.go`) and the `Writer` (`writer.go`, then `technologies.go`, `screenshots.go` and `current.go`).
 
 ## The due date is the queue
 
@@ -41,19 +43,23 @@ process is assumed.
 `released` holds the assets whose render ended since the pass read the queue. The page in hand may still call
 them due, and without it they would be rendered twice.
 
-| Answer | Class | Effect |
+| `Client.Scan` returns | Class | Effect |
 |---|---|---|
-| `429` | `BusyError` | limit halved, pause of `Retry-After` × 0.5 to 1.5 (1 s when absent) |
-| `408`, `500` with `no responses received` or `navigating to` | `UnreachableError`, with a reason | written as an `error` outcome |
-| anything else, a client timeout included | plain error | 30 s pause, nothing written. The third in a row on one asset (`maxFaults`) puts that asset off instead (`Postpone`). Any answer about the target ends the row |
+| a navigation that failed or timed out, no response | `UnreachableError`, with a reason | written as an `error` outcome |
+| anything else | plain error | 30 s pause, nothing written. The third in a row on one asset (`maxFaults`) puts that asset off instead (`Postpone`). Any answer about the target ends the row |
 
-- Refusals received during a pause are one congestion event: the limit is halved once, not once per call.
-- The limit goes up by one every `raiseEvery` written results, never above `render.concurrency`.
-- **The split between target and renderer rests on the text of the Fingerprinter's 500s** (`navError`). If it
-  rewords them, a dead target pauses the whole dispatcher instead of backing off.
-- A pause returns from `Pass` before the health check, so a renderer that is down is asked every 30 s.
-  While it answers, `/health` is read once a minute.
-- A major version change needs two semantic versions. A commit hash justifies nothing (`Major`).
+- **The split between target and renderer rests on the text of the library's errors** (`navError`), which has no
+  type for them. It is read from its start: a browser lost midway quotes the navigation it was in. If the
+  library rewords them, a dead target pauses the whole dispatcher instead of backing off:
+  `TestARenderInARealBrowser` says so.
+- **Nothing is refused for lack of room.** The library runs a third of its page limit at once and makes the
+  others wait. `Client` sets that limit to three times `render.concurrency`, so none waits.
+- A pause returns from `Pass` before the health check, so browsers that are down are asked every 30 s.
+  While they answer, it is once a minute. `Health` asks every browser: renders are spread over all of them.
+- `Client` connects on the first `Health` that finds them up, and the library reconnects by itself after that.
+  `New` fails without them, and Recon must start.
+- The version is the one of the module in the build, so it only moves with `go.mod`. A major version change needs
+  two semantic versions: anything else justifies nothing (`Major`), `dev` in a test included.
 
 ## Writing a result
 
@@ -88,7 +94,7 @@ that is not handled writes one observation and one change per render and per ass
 | sorted | everything but the redirect chain, whose order is the information |
 
 `volatileMarkers` match anywhere in a header name. The proof of a detection is stored with the technology and
-not compared: two renders can cite different evidence. The Fingerprinter's version is stored apart, so an
+not compared: two renders can cite different evidence. The library's version is stored apart, so an
 upgrade alone writes nothing.
 
 ## Versions
@@ -111,7 +117,7 @@ the other.
 - That hour protects a file written before its transaction commits. A `Storage` must refresh the write time
   when it stores an existing key, as `Dir.Put` does.
 - `Dir` is the only `Storage`. The API serves a key only when a row names it, and serves none without
-  `render.url`, since `serve.go` sets the storage with the dispatcher.
+  `render.browsers`, since `serve.go` sets the storage with the dispatcher.
 
 ## Pitfalls
 
@@ -119,8 +125,15 @@ the other.
   line and pauses every other render at each try.
 - **A result that cannot be written** is logged and stays due, without a pause: the target is rendered again
   on a following pass, 2 seconds later at best.
-- **PostgreSQL stores no NUL**, and a page can put one in its title: `Client.Scan` removes them from the whole
-  answer. Without it the result is one that cannot be written, and the target is rendered without end.
+- **PostgreSQL takes neither a NUL nor broken UTF-8**, and a page can put both in its title: `storable` passes the
+  whole result through JSON, which mends it. Without it the result is one that cannot be written, and the target is
+  rendered without end. It also drops the page's body, which nothing here reads.
+- **The probes outside the browser leave from Recon**, which reaches PostgreSQL, while a target chooses where its
+  names point. `probeClient` checks each address once resolved, and refuses those of this machine and of the
+  networks it is on. A client given to the library replaces its own, so its rules (same host only, the
+  `User-Agent`) are written there again.
+- **A panic in the library is a panic in Recon.** `Client.Scan` recovers its own goroutine, not the ones the
+  detections run in.
 - **`inactive` services are still rendered**, on the retry curve.
 - **Politeness is by name.** Many domains on one address are not held back.
 
@@ -128,11 +141,13 @@ the other.
 
 | Guarded | By |
 |---|---|
-| what is asked, target or renderer, from real answers, `Retry-After`, a NUL in an answer | `internal/fingerprint/client_test.go` |
+| target or renderer, what a page wrote that PostgreSQL refuses, a browser down | `internal/fingerprint/client_test.go` |
+| a render, its failures and a browser that restarts, on a real Chrome | `internal/fingerprint/client_integration_test.go` |
+| the networks the probes stay off, their redirects | `internal/fingerprint/probes_test.go` |
 | volatile fields, order, versions, precision, major | `internal/fingerprint/normalize_test.go` |
 | same image, key traversal, listing, one key written twice, at once or later | `internal/fingerprint/screenshot_test.go` |
 | URL, politeness, retry curve; what search reads of a render | `internal/render/dispatcher_test.go`, `current_test.go` |
-| what may be rendered, the queue's order and paging, 429, the limit going back up, a renderer that is down, shutdown | `internal/render/dispatcher_integration_test.go` |
+| what may be rendered, the queue's order and paging, a renderer that is down, shutdown | `internal/render/dispatcher_integration_test.go` |
 | a page the renderer fails on, a result that cannot be written, the renderer's version | `internal/render/faults_integration_test.go` |
 | dedup, technology changes, a failure between two renders, backoff, missing capture, redirects | `internal/render/writer_integration_test.go` |
 | the cap on screenshots, garbage collection, files two services share | `internal/render/screenshots_integration_test.go` |

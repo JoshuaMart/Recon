@@ -23,7 +23,8 @@ flowchart LR
 
 - `config.example.yml` lists every setting with its default.
 - A variable is `RECON_` and the path in capitals, two underscores between levels: `verification.batch` is
-  `RECON_VERIFICATION__BATCH`. Lists, such as `discovery.ports`, are set in the file only.
+  `RECON_VERIFICATION__BATCH`. `render.browsers` takes its addresses separated by commas; the other lists, such as
+  `discovery.ports`, are set in the file only.
 - A wrong value stops the start, with every problem listed. A misspelled name is ignored without a word:
   check **Settings**, which shows what is in effect.
 
@@ -62,6 +63,25 @@ With `make` on the host, `make prod-up` does the same, and every target for the 
 
 Run one stack per host: both have the same project name, so the same volumes.
 
+## The Fingerprinter key
+
+The Fingerprinter is private and Recon is public. The build reads it with a deploy key: read-only, for that one
+repository, and revoked in its settings without touching anything else.
+
+```sh
+ssh-keygen -t ed25519 -N '' -C recon-build -f var/fingerprinter.key
+gh repo deploy-key add var/fingerprinter.key.pub -R JoshuaMart/Fingerprinter -t recon-build
+gh secret set FINGERPRINTER_DEPLOY_KEY -R JoshuaMart/Recon < var/fingerprinter.key
+```
+
+| Where | The key is |
+|---|---|
+| `make up` | `var/fingerprinter.key`, which git ignores, or the path in `FINGERPRINTER_KEY_FILE` |
+| production | the same. Give the server a key of its own, to revoke it alone |
+| CI | the secret `FINGERPRINTER_DEPLOY_KEY`, which a pull request from a fork does not get: its Go jobs fail |
+
+Never publish the image or the binary: they hold the detections of the Fingerprinter as they are written.
+
 ## Networks
 
 ```mermaid
@@ -75,18 +95,19 @@ flowchart LR
     R[Recon]
     FR[FastRecon]
     CS[certstream]
-    FP[Fingerprinter]
+    CDP[relay]
   end
   subgraph browser
     CH[3 browsers]
   end
   R --- PG
   BK --- PG
-  R --> FR & CS & FP
-  FP --> CH
+  R --> FR & CS & CDP
+  CDP --> CH
 ```
 
-The browsers run code written by targets, so they reach neither Recon nor the database. `make
+The browsers run code written by targets, so they reach neither Recon nor the database: Recon opens its
+connections to them through a relay, which lets none through the other way. `make
 verify-isolation` checks it on the running local stack, `make prod-verify-isolation` in production.
 
 ## Backups
@@ -120,7 +141,7 @@ docker compose --env-file .env -f deploy/compose/compose.yaml pull
 make up
 ```
 
-The `pull` matters: without it, the images of the Fingerprinter, FastRecon and the browsers stay at the
+The `pull` matters: without it, the images of FastRecon and the browsers stay at the
 version first downloaded. Migrations run when Recon starts. In production, the same with `prod`.
 
 Under the hood: [Deployment](../agents/deployment.md).

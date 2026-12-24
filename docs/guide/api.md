@@ -145,7 +145,7 @@ A recon sends traffic to real targets as soon as a slot is free.
 
 | Route | Answers |
 |---|---|
-| `GET /api/health` | public. The state of the database, sync, Fingerprinter and certificate feed, never why. `503` only when the database does not answer |
+| `GET /api/health` | public. The state of the database, sync, browsers and certificate feed, never why. `503` only when the database does not answer |
 | `GET /api/activity` | the runs, renders, feed and sync now, and in `problems` what fails, since when and why |
 | `GET /api/notifications` | the last `notifications`, sent or not, and the `channels` set |
 | `GET /api/settings` | the configuration in effect without its secrets, and the space screenshots take |

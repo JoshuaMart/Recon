@@ -170,14 +170,18 @@ func (a *app) jobs(ctx context.Context, sched *runs.Scheduler) {
 	a.log.InfoContext(ctx, "recon and verification run as Scaleway jobs", "job", rc.JobID, "callback", a.cfg.CallbackBase())
 }
 
-// renders dispatches the services due to the Fingerprinter, when there is one.
+// renders dispatches the services due to the browsers, when there are some.
 func (a *app) renders(ctx context.Context) {
 	rc, shots := a.cfg.Render, a.cfg.Screenshots
-	if rc.URL == "" {
-		a.log.InfoContext(ctx, "no render.url: renders stay due")
+	if len(rc.Browsers) == 0 {
+		a.log.InfoContext(ctx, "no render.browsers: renders stay due")
 		return
 	}
 	storage := fingerprint.Dir{Root: shots.Dir}
+	client := &fingerprint.Client{
+		Browsers: rc.Browsers, Concurrency: rc.Concurrency, Timeout: rc.Timeout, PageTimeout: rc.PageTimeout,
+		UserAgent: rc.UserAgent, Log: a.log.With("component", "fingerprinter"),
+	}
 	disp := &render.Dispatcher{
 		Writer: &render.Writer{
 			Store: a.st, Storage: storage, Now: time.Now,
@@ -186,7 +190,7 @@ func (a *app) renders(ctx context.Context) {
 				Keep: shots.Keep, Jitter: render.DefaultSettings.Jitter,
 			},
 		},
-		Scanner: fingerprint.NewClient(rc.URL, rc.Timeout), Log: a.log, Max: rc.Concurrency, Tick: 2 * time.Second,
+		Scanner: client, Log: a.log, Max: rc.Concurrency, Tick: 2 * time.Second,
 		OnWritten: a.evaluator.Kick,
 	}
 	a.deps.Storage, a.deps.Render = storage, disp.Status
@@ -194,8 +198,11 @@ func (a *app) renders(ctx context.Context) {
 	// directory may not even exist.
 	a.checks = append(a.checks,
 		notify.DiskCheck("screenshot disk", shots.Dir, shots.DiskThreshold),
-		check("Fingerprinter", "unreachable", func() bool { return disp.Status().Healthy }))
-	a.loop(disp.Loop)
+		check("Chrome", "unreachable", func() bool { return disp.Status().Healthy }))
+	a.loop(func(ctx context.Context) {
+		defer client.Close() // once the renders in flight ended
+		disp.Loop(ctx)
+	})
 }
 
 // notifications sends what the outbox holds to the channels configured.

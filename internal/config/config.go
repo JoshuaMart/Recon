@@ -30,16 +30,18 @@ type Config struct {
 	GeoIPDir string `koanf:"geoip_dir"`
 }
 
-// Render is the Fingerprinter and the render cadences. An empty URL leaves
-// renders due.
+// Render is the browsers the Fingerprinter drives and the render cadences.
+// Without a browser, renders stay due.
 type Render struct {
-	URL string `koanf:"url"`
-	// Concurrency is the most renders in flight, below the Fingerprinter's own
-	// concurrent_scans: a 429 halves it, successes bring it back.
-	Concurrency int           `koanf:"concurrency"`
-	Timeout     time.Duration `koanf:"timeout"`  // one scan, the service's budget plus a margin
-	Periodic    time.Duration `koanf:"periodic"` // next render after a successful one
-	Retry       time.Duration `koanf:"retry"`    // next render after the target did not answer
+	// Browsers are the CDP addresses of the Chromes, separated by commas in the
+	// environment. Renders are spread over them.
+	Browsers    []string      `koanf:"browsers"`
+	UserAgent   string        `koanf:"user_agent"`   // of the browser and of the probes around a page
+	Concurrency int           `koanf:"concurrency"`  // the most renders in flight, over all browsers
+	Timeout     time.Duration `koanf:"timeout"`      // one render
+	PageTimeout time.Duration `koanf:"page_timeout"` // the loading of one page of it
+	Periodic    time.Duration `koanf:"periodic"`     // next render after a successful one
+	Retry       time.Duration `koanf:"retry"`        // next render after the target did not answer
 }
 
 // Screenshots is where and how screenshots are kept.
@@ -189,7 +191,9 @@ func Defaults() Config {
 		Discovery: Discovery{AutoScan: "off", Ports: defaultPorts},
 		FastRecon: FastRecon{Timeout: 30 * time.Minute, Slots: 1},
 		Render: Render{
-			Concurrency: 20, Timeout: 2 * time.Minute, Periodic: 21 * 24 * time.Hour, Retry: 6 * time.Hour,
+			// A page and its capture share PageTimeout: at 15s a slow one lost its screenshot.
+			Browsers: []string{}, UserAgent: "Recon/1.0", Concurrency: 20, Timeout: 90 * time.Second,
+			PageTimeout: 30 * time.Second, Periodic: 21 * 24 * time.Hour, Retry: 6 * time.Hour,
 		},
 		Screenshots: Screenshots{Dir: "/data/screenshots", Quality: 70, Keep: 3, DiskThreshold: 0.9},
 		Notify:      Notify{BrokenAfter: 5 * time.Minute},

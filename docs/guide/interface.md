@@ -78,7 +78,7 @@ not loaded yet.
 
 ## Status
 
-The navigation shows whether the database, the sync and the Fingerprinter work, and how many renders are due. A click
+The navigation shows whether the database, the sync and the browsers work, and how many renders are due. A click
 opens what is happening now, refreshed every five seconds:
 
 - the runs in flight and the next ones, with the runner that has them

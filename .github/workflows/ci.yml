@@ -8,6 +8,8 @@ on:
 # No path filter: a required check filtered by path stays pending forever on a
 # pull request that does not touch those paths.
 
+# The Fingerprinter is private and this repository public. On pull_request, never
+# pull_request_target: a fork gets no secret, so its Go jobs fail.
 permissions:
   contents: read
 
@@ -19,14 +21,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: ./.github/actions/go-modules
         with:
           go-version: ${{ env.GO_VERSION }}
+          key: ${{ secrets.FINGERPRINTER_DEPLOY_KEY }}
       - run: go vet ./... && go vet -tags integration ./...
       - uses: golangci/golangci-lint-action@v9
         with:
           version: v2.16.0
           args: --build-tags integration
+          skip-cache: true # as for the modules
 
   sqlc:
     runs-on: ubuntu-latest
@@ -42,25 +46,30 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: ./.github/actions/go-modules
         with:
           go-version: ${{ env.GO_VERSION }}
+          key: ${{ secrets.FINGERPRINTER_DEPLOY_KEY }}
       - run: go test -race ./...
 
   integration:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: ./.github/actions/go-modules
         with:
           go-version: ${{ env.GO_VERSION }}
+          key: ${{ secrets.FINGERPRINTER_DEPLOY_KEY }}
       - run: go test -race -tags integration -count=1 ./...
 
   image:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - run: docker build -f deploy/compose/Dockerfile -t recon:ci .
+      # Never pushed: the binary holds the Fingerprinter's detections.
+      - run: docker build -f deploy/compose/Dockerfile --secret id=fingerprinter_key,env=KEY -t recon:ci .
+        env:
+          KEY: ${{ secrets.FINGERPRINTER_DEPLOY_KEY }}
       - name: Compose file is valid
         run: |
           cp .env.example .env

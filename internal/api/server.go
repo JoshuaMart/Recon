@@ -29,7 +29,7 @@ type Deps struct {
 	DefaultAutoScan string
 	Now             func() time.Time
 	// Storage serves screenshots; Render reports the dispatcher, nil when no
-	// Fingerprinter is configured.
+	// browser is configured.
 	Storage fingerprint.Storage
 	Render  func() render.Status
 	// Verification says whether probe now can do anything.

@@ -1,6 +1,7 @@
 # Every setting, with its default. Pass a copy with: recon serve -config config.yml
 # An environment variable overrides a value: RECON_ then the path in upper case,
-# with __ between levels (RECON_DATABASE__URL). Lists are set in this file only.
+# with __ between levels (RECON_DATABASE__URL). Lists are set in this file only,
+# but render.browsers: addresses separated by commas.
 
 public_url: http://localhost:8080
 api_key: ""            # required, at least 32 characters
@@ -44,9 +45,11 @@ verification:
       title: ""
 
 render:
-  url: ""              # the Fingerprinter; empty leaves renders due
-  concurrency: 20      # renders in flight, below its concurrent_scans
-  timeout: 2m          # one scan
+  browsers: []         # the Chromes, by CDP address: http://chrome:9222; empty leaves renders due
+  user_agent: Recon/1.0   # what targets see, in the browser and in the probes around a page
+  concurrency: 20      # renders in flight, over all browsers
+  timeout: 90s         # one render
+  page_timeout: 30s    # the loading of one page of it
   periodic: 504h       # next render after a successful one (21 d)
   retry: 6h            # next render after the target did not answer
 

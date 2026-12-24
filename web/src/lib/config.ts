@@ -81,11 +81,13 @@ export const groups: Group[] = [
 	{
 		title: 'Renders',
 		rows: [
-			{ key: 'render.url', label: 'Fingerprinter', kind: 'mono' },
+			{ key: 'render.browsers', label: 'Chrome', kind: 'mono' },
 			{ key: 'render.concurrency', label: 'Most in flight', kind: 'text' },
 			{ key: 'render.periodic', label: 'Again after', kind: 'duration' },
 			{ key: 'render.retry', label: 'Retry after', kind: 'duration' },
 			{ key: 'render.timeout', label: 'Timeout', kind: 'duration' },
+			{ key: 'render.page_timeout', label: 'Page timeout', kind: 'duration' },
+			{ key: 'render.user_agent', label: 'User agent', kind: 'mono', hint: 'what targets see of a render' },
 			{ key: 'screenshots.dir', label: 'Screenshots', kind: 'mono' },
 			{ key: 'screenshots.keep', label: 'Kept per asset', kind: 'text' },
 			{ key: 'screenshots.quality', label: 'JPEG quality', kind: 'text' },

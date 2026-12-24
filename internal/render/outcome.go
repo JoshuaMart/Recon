@@ -3,8 +3,8 @@ package render
 import (
 	"context"
 	"errors"
-	"math/rand/v2"
-	"time"
+
+	"github.com/JoshuaMart/fingerprinter/model"
 
 	"github.com/JoshuaMart/recon/internal/fingerprint"
 )
@@ -12,10 +12,7 @@ import (
 // render asks for one render, and acts on how it ended.
 func (d *Dispatcher) render(ctx context.Context, t Target) {
 	res, err := d.Scanner.Scan(ctx, t.URL())
-	busy, isBusy := errors.AsType[*fingerprint.BusyError](err)
 	switch {
-	case isBusy:
-		d.slowDown(busy.RetryAfter)
 	case errors.Is(err, fingerprint.ErrUnreachable):
 		d.forgive(t)
 		if err := d.Writer.Unreachable(context.WithoutCancel(ctx), t, fingerprint.Reason(err)); err != nil {
@@ -30,22 +27,6 @@ func (d *Dispatcher) render(ctx context.Context, t Target) {
 		d.forgive(t)
 		d.write(context.WithoutCancel(ctx), t, res)
 	}
-}
-
-// slowDown takes a refusal: nothing is written, the asset stays due, and the
-// refused callers do not come back together.
-func (d *Dispatcher) slowDown(retryAfter time.Duration) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	now := d.Writer.now()
-	// Renders refused together are one congestion event: halve once, not once
-	// per refused call.
-	if now.Before(d.paused) {
-		return
-	}
-	d.limit = max(1, d.limit/2)
-	d.successes = 0
-	d.paused = now.Add(time.Duration(float64(retryAfter) * (0.5 + rand.Float64()))) //nolint:gosec // jitter
 }
 
 // fault takes a failure of the renderer: it pauses everything, unless it is
@@ -78,8 +59,8 @@ func (d *Dispatcher) forgive(t Target) {
 	delete(d.faults, t.AssetID)
 }
 
-// write stores a result, and gives a slot back after enough of them.
-func (d *Dispatcher) write(ctx context.Context, t Target, res *fingerprint.Result) {
+// write stores a result.
+func (d *Dispatcher) write(ctx context.Context, t Target, res *model.Result) {
 	shot, err := d.Writer.Shot(res)
 	if err != nil {
 		d.Log.WarnContext(ctx, "render: unusable screenshot, render kept without it", "url", t.URL(), "err", err)
@@ -90,11 +71,5 @@ func (d *Dispatcher) write(ctx context.Context, t Target, res *fingerprint.Resul
 	}
 	if d.OnWritten != nil {
 		d.OnWritten()
-	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.successes++
-	if d.successes%raiseEvery == 0 && d.limit < d.Max {
-		d.limit++
 	}
 }

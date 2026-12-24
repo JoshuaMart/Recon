@@ -51,10 +51,10 @@
 								{/each}
 							</ul>
 						{:else}—{/if}
-					{:else if v === '' || v === null || v === undefined}
+					{:else if v === '' || v === null || v === undefined || (Array.isArray(v) && !v.length)}
 						<span class="muted">not set</span>
 					{:else}
-						<span class:mono={r.kind === 'mono'}>{r.kind === 'text' ? label(String(v)) : typeof v === 'object' ? JSON.stringify(v) : String(v)}</span>
+						<span class:mono={r.kind === 'mono'}>{r.kind === 'text' ? label(String(v)) : Array.isArray(v) ? v.join(', ') : typeof v === 'object' ? JSON.stringify(v) : String(v)}</span>
 					{/if}
 					{#if r.hint}<span class="hint">{r.hint}</span>{/if}
 				</dd>

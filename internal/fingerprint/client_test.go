@@ -3,120 +3,84 @@ package fingerprint
 import (
 	"context"
 	"errors"
-	"io"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
-	"time"
+
+	"github.com/JoshuaMart/fingerprinter/model"
 )
 
-// The answers below are the Fingerprinter's own, as logged in production.
-func TestScanTellsTheTargetFromTheRenderer(t *testing.T) {
+// The errors below are the library's own, as it wraps them.
+func TestAScanErrorTellsTheTargetFromTheRenderer(t *testing.T) {
+	const url = "https://x.example/"
+	failed := errors.New
+	navigating := func(cause error) error { return fmt.Errorf("navigating to %s: %w", url, cause) }
 	for _, tc := range []struct {
-		status int
-		body   string
+		err    error
 		reason string // empty: the renderer's fault
 	}{
-		{500, `{"error":"scan failed: scan: navigating to https://auth.example.fr/: navigation failed: net::ERR_CERT_COMMON_NAME_INVALID"}`, "cert_common_name_invalid"},
-		{500, `{"error":"scan failed: scan: navigating to http://ywh.example.fr/: navigation failed: net::ERR_CONNECTION_REFUSED"}`, "connection_refused"},
-		{500, `{"error":"scan failed: scan: navigating to http://ywh.example.fr/: context deadline exceeded"}`, "timeout"},
-		{500, `{"error":"scan failed: no responses received"}`, "no_response"},
-		{408, `{"error":"scan timed out"}`, "timeout"},
-		{500, `{"error":"scan failed: scan: navigating to http://ywh.example.fr/: navigation failed"}`, "navigation_failed"},
-		{500, `{"error":"browser pool exhausted"}`, ""},
-		{502, `bad gateway`, ""},
+		{navigating(failed("navigation failed: net::ERR_CERT_COMMON_NAME_INVALID")), "cert_common_name_invalid"},
+		{navigating(failed("navigation failed: net::ERR_CONNECTION_REFUSED")), "connection_refused"},
+		{navigating(failed("navigation failed: net::ERR_HTTP2_PROTOCOL_ERROR")), "http2_protocol_error"},
+		{navigating(failed("navigation failed: something new")), "navigation_failed"},
+		{navigating(context.DeadlineExceeded), "timeout"},
+		{failed("no responses received"), "no_response"},
+
+		// A browser lost while it opens the page says nothing about the page.
+		{fmt.Errorf("all reconnect retries exhausted for http://chrome-1:9222: %w", navigating(failed("lost the connection"))), ""},
+		{failed("browser backend http://chrome-1:9222 unreachable: connection refused"), ""},
+		{fmt.Errorf("getting page: creating page: %w", context.DeadlineExceeded), ""},
+		{context.DeadlineExceeded, ""},
 	} {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			w.WriteHeader(tc.status)
-			_, _ = w.Write([]byte(tc.body))
-		}))
-		_, err := NewClient(srv.URL, time.Second).Scan(context.Background(), "https://x.example/")
-		srv.Close()
-		if got := errors.Is(err, ErrUnreachable); got != (tc.reason != "") {
-			t.Errorf("%d %s: unreachable = %v (%v), want %v", tc.status, tc.body, got, err, tc.reason != "")
-			continue
-		}
-		if tc.reason != "" && Reason(err) != tc.reason {
-			t.Errorf("%s: reason %q, want %q", tc.body, Reason(err), tc.reason)
+		err := fmt.Errorf("scan: %w", tc.err)
+		if reason, ok := navError(err, url); reason != tc.reason || ok != (tc.reason != "") {
+			t.Errorf("%v: %q, %v, want %q", err, reason, ok, tc.reason)
 		}
 	}
 }
 
-// The renderer is asked for a screenshot, which is off by default, and its answer
-// read as it is.
-func TestScanAsksForAScreenshot(t *testing.T) {
-	var asked string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		asked = r.Method + " " + r.URL.Path + " " + string(body)
-		_, _ = w.Write([]byte(`{"version":"v1.4.0","screenshot":"AAAA","external_redirect":"https://sso.example/"}`))
-	}))
-	defer srv.Close()
-	r, err := NewClient(srv.URL+"/", time.Second).Scan(context.Background(), "https://x.example/")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := `POST /scan {"options":{"screenshot":true},"url":"https://x.example/"}`; asked != want {
-		t.Errorf("asked %s, want %s", asked, want)
-	}
-	if r.Version != "v1.4.0" || r.Screenshot == nil || *r.Screenshot != "AAAA" || r.ExternalRedirect != "https://sso.example/" {
-		t.Errorf("result = %+v", r)
-	}
-}
-
-// A saturated renderer says when to come back. One that does not say is not
-// asked again at once.
-func TestScanReadsHowLongToWait(t *testing.T) {
-	for header, want := range map[string]time.Duration{"7": 7 * time.Second, "": time.Second, "0": time.Second, "soon": time.Second} {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			w.Header().Set("Retry-After", header)
-			w.WriteHeader(http.StatusTooManyRequests)
-		}))
-		_, err := NewClient(srv.URL, time.Second).Scan(context.Background(), "https://x.example/")
-		srv.Close()
-		if busy, ok := errors.AsType[*BusyError](err); !ok || busy.RetryAfter != want {
-			t.Errorf("Retry-After %q: %v, want busy for %s", header, err, want)
-		}
-	}
-}
-
-func TestHealthGivesTheVersionOrAnError(t *testing.T) {
-	status := http.StatusOK
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/health" {
-			status = http.StatusNotFound
-		}
-		w.WriteHeader(status)
-		_, _ = w.Write([]byte(`{"status":"ok","version":"v1.4.0"}`))
-	}))
-	defer srv.Close()
-	c := NewClient(srv.URL, time.Second)
-	if v, err := c.Health(context.Background()); err != nil || v != "v1.4.0" {
-		t.Errorf("health = %q, %v", v, err)
-	}
-	status = http.StatusServiceUnavailable
-	if v, err := c.Health(context.Background()); err == nil {
-		t.Errorf("a 503 reads as healthy, version %q", v)
-	}
-}
-
-// A page can put a NUL in its title, which PostgreSQL does not store: the
-// result could never be written, and the target was rendered again without end.
-func TestScanDropsNUL(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"chain":[{"url":"https://x.example/","status_code":200,"title":"a\u0000\u0000b\\u0000c"}],
-			"technologies":[{"name":"PHP","proof":{"body":"\u0000<?php"}}]}`))
-	}))
-	defer srv.Close()
-	r, err := NewClient(srv.URL, time.Second).Scan(context.Background(), "https://x.example/")
+// A page puts what it wants in its title, and PostgreSQL takes neither a NUL nor
+// a broken sequence: the result could never be written, and the target was
+// rendered again without end.
+func TestStorableMendsWhatThePageWrote(t *testing.T) {
+	title := "a\x00\x00b\\u0000c caf\xe9"
+	r, err := storable(&model.Result{
+		Chain:        []model.Hop{{URL: "https://x.example/", Title: &title, Body: []byte("<html>")}},
+		Technologies: []model.Technology{{Name: "PHP", Version: "8\xff", Proof: &model.Proof{Body: []string{"\x00<?php"}}}},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	// An escaped backslash before u0000 is text, not a NUL.
-	if got := *r.Chain[0].Title; got != `ab\u0000c` {
+	if got := *r.Chain[0].Title; got != "ab\\u0000c caf\ufffd" {
 		t.Errorf("title = %q", got)
 	}
-	if got := string(r.Technologies[0].Proof); got != `{"body":"<?php"}` {
-		t.Errorf("proof = %s", got)
+	if got := r.Technologies[0]; got.Version != "8\ufffd" || got.Proof.Body[0] != "<?php" {
+		t.Errorf("technology = %+v, proof %q", got, got.Proof.Body)
+	}
+	if r.Chain[0].Body != nil {
+		t.Error("the page's body is kept in memory with its result")
+	}
+}
+
+// One browser down stops the renders: they are spread over all of them.
+func TestHealthNamesTheBrowserThatDoesNotAnswer(t *testing.T) {
+	asked := ""
+	up := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { asked = r.Host + r.URL.Path }))
+	defer up.Close()
+	down := httptest.NewServer(http.NotFoundHandler())
+	defer down.Close()
+	c := &Client{Browsers: []string{up.URL, down.URL}}
+	if _, err := c.Health(t.Context()); err == nil || !strings.Contains(err.Error(), down.URL) || strings.Contains(err.Error(), up.URL) {
+		t.Errorf("health = %v, want %s named", err, down.URL)
+	}
+	// Chrome refuses the name of a container as the Host.
+	if asked != "localhost/json/version" {
+		t.Errorf("asked %s", asked)
+	}
+	if _, err := c.Scan(t.Context(), "https://x.example/"); err == nil || errors.Is(err, ErrUnreachable) {
+		t.Errorf("a scan before any connection = %v, want a fault of the renderer", err)
 	}
 }

@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/JoshuaMart/fingerprinter/model"
+
 	"github.com/JoshuaMart/recon/internal/fingerprint"
 )
 
@@ -53,7 +55,7 @@ func TestPolitenessDoesNotStarveOtherTargets(t *testing.T) {
 	f := setup(t)
 	f.Max = 8
 	release := make(chan struct{})
-	f.scanner.answer = func(context.Context, string) (*fingerprint.Result, error) {
+	f.scanner.answer = func(context.Context, string) (*model.Result, error) {
 		<-release
 		return nil, fingerprint.ErrUnreachable
 	}
@@ -74,58 +76,6 @@ func TestPolitenessDoesNotStarveOtherTargets(t *testing.T) {
 	}
 	if inflight != perDomain+1 || !reached {
 		t.Errorf("%d in flight, the other target among them: %v. Want the %d the domain may have, and the other", inflight, reached, perDomain)
-	}
-}
-
-// A 429 is about the renderer: nothing is written on the target, and two
-// renders refused together slow the dispatcher once.
-func TestABusyRendererIsLeftAlone(t *testing.T) {
-	f := setup(t)
-	a, b := f.service(t, "a.example.com", 0), f.service(t, "b.example.com", 0)
-	due := f.t
-	f.scanner.answers(nil, &fingerprint.BusyError{RetryAfter: time.Hour})
-	f.pass(t)
-	if got := f.Status().Limit; got != 2 {
-		t.Errorf("limit = %d after one refusal of 4 slots, want 2", got)
-	}
-	if n := f.count(t, `SELECT count(*) FROM observation`); n != 0 {
-		t.Errorf("a refusal wrote %d observations", n)
-	}
-	for _, c := range []string{f.row(t, a).NextRenderAt.UTC().String(), f.row(t, b).NextRenderAt.UTC().String()} {
-		if c != due.String() {
-			t.Errorf("a refused render moved to %s, want it still due at %s", c, due)
-		}
-	}
-
-	// Retry-After is spread from half to one and a half times.
-	f.scanner.took()
-	f.scanner.answers(page(), nil)
-	f.after(t, 29*time.Minute)
-	f.pass(t)
-	if got := f.scanner.took(); len(got) != 0 {
-		t.Errorf("asked again during the pause: %v", got)
-	}
-	f.after(t, 62*time.Minute)
-	f.pass(t)
-	if got := f.scanner.took(); len(got) != 2 {
-		t.Errorf("after the pause, rendered %v, want both", got)
-	}
-}
-
-func TestTheLimitComesBackWithTheResults(t *testing.T) {
-	f := setup(t)
-	f.service(t, "a.example.com", 0)
-	f.scanner.answers(nil, &fingerprint.BusyError{RetryAfter: time.Second})
-	f.pass(t)
-	target := Target{AssetID: f.service(t, "b.example.com", 0), ProgramID: f.program, Kind: "service"}
-	// Halved from 4 to 2, then one more every raiseEvery, never past Max.
-	for _, step := range []struct{ results, limit int }{{raiseEvery - 1, 2}, {1, 3}, {raiseEvery, 4}, {raiseEvery, 4}} {
-		for range step.results {
-			f.write(context.Background(), target, page())
-		}
-		if got := f.Status().Limit; got != step.limit {
-			t.Errorf("limit = %d after %d results, want %d", got, f.successes, step.limit)
-		}
 	}
 }
 
@@ -165,7 +115,7 @@ func TestAShutdownKeepsTheRenderInFlight(t *testing.T) {
 	f := setup(t)
 	id := f.service(t, "a.example.com", 0)
 	ctx, stop := context.WithCancel(context.Background())
-	f.scanner.answer = func(ctx context.Context, _ string) (*fingerprint.Result, error) {
+	f.scanner.answer = func(ctx context.Context, _ string) (*model.Result, error) {
 		stop()
 		<-ctx.Done()
 		return page(), nil
@@ -182,7 +132,7 @@ func TestARenderCutShortIsNotAFault(t *testing.T) {
 	f := setup(t)
 	id := f.service(t, "a.example.com", 0)
 	ctx, stop := context.WithCancel(context.Background())
-	f.scanner.answer = func(ctx context.Context, _ string) (*fingerprint.Result, error) {
+	f.scanner.answer = func(ctx context.Context, _ string) (*model.Result, error) {
 		stop()
 		return nil, ctx.Err()
 	}
