@@ -1,0 +1,135 @@
+---
+description: The render dispatcher, how it adapts to the Fingerprinter, how a result is written, normalized and compared, and how screenshots are stored.
+---
+
+# Rendering
+
+From a due date to a fingerprint observation, technologies and a screenshot. When a render happens and what
+can be set: [Rendering](../guide/rendering.md).
+
+```mermaid
+flowchart LR
+  DB[(due renders)] --> P[Pass<br/>every 2 s]
+  P -->|claim| G[goroutine]
+  G -->|POST /scan| FP[Fingerprinter]
+  FP -->|result| W[Writer.Result]
+  FP -->|target silent| U[Writer.Unreachable]
+  FP -->|busy, faulty| X[pause,<br/>nothing written]
+  W & U --> DB
+```
+
+`internal/fingerprint` is the client and the pure part (normalization, versions, images).
+`internal/render` holds the `Dispatcher` and the `Writer`.
+
+## The due date is the queue
+
+- A trigger never adds a row: it pulls `next_render_at` in and raises `render_priority`
+  (`TriggerRender`, `TriggerChildURLs`). Ingestion always triggers at normal. Only the API uses high.
+- After the trigger, only a written outcome moves the date. A refused, failed or interrupted render stays
+  due, so a restart needs no recovery.
+- `DueRenders` checks scope, program state and archiving itself. `RerenderAll` (new major version) relies on
+  it: it sets dates without looking at any of them.
+- `ingest` writes the HTTP state **before** it triggers: the trigger refuses a service without one.
+
+## Dispatching
+
+`Pass` claims as many renders as there are free slots, paging down the queue (10 pages of 200) past what
+politeness holds back. In-flight ids and the counts per host and per registrable domain are in memory: one
+process is assumed.
+
+`released` holds the assets whose render ended since the pass read the queue. The page in hand may still call
+them due, and without it they would be rendered twice.
+
+| Answer | Class | Effect |
+|---|---|---|
+| `429` | `BusyError` | limit halved, pause of `Retry-After` × 0.5 to 1.5 (1 s when absent) |
+| `408`, `500` with `no responses received` or `navigating to` | `UnreachableError`, with a reason | written as an `error` outcome |
+| anything else, a client timeout included | plain error | 30 s pause, nothing written |
+
+- Refusals received during a pause are one congestion event: the limit is halved once, not once per call.
+- The limit goes up by one every `raiseEvery` written results, never above `render.concurrency`.
+- **The split between target and renderer rests on the text of the Fingerprinter's 500s** (`navError`). If it
+  rewords them, a dead target pauses the whole dispatcher instead of backing off.
+- A pause returns from `Pass` before the health check, so a renderer that is down is asked every 30 s.
+  While it answers, `/health` is read once a minute.
+- A major version change needs two semantic versions. A commit hash justifies nothing (`Major`).
+
+## Writing a result
+
+`Writer.Result` prepares the image, then does everything else in one transaction:
+
+1. `Observe` the normalized data, deduplicated as any other layer.
+2. Replace the technologies, one change per difference. The first success (`last_render_at` empty) records
+   none.
+3. `render_changed` when anything but the technologies differs from the previous observation.
+4. Project on `asset_current` for search: header values come from the last hop, header names from all.
+5. `Settle` the `fingerprint` layer: see [Lifecycle](lifecycle.md).
+6. Schedule: periodic, or the retry curve when there is no usable screenshot and the page is not a redirect.
+7. Store the files, then their row.
+
+The writes use a context that shutdown does not cancel: a result already paid for is kept.
+
+`render_failures` counts target failures and missing captures in a row. The delay is `render.retry` doubled
+each time, capped at `render.periodic` (`retryAfter`). A trigger pulls the date in without resetting it.
+
+## Normalization
+
+`Normalize` decides what is compared, so what it lets through is what writes changes. A new volatile field
+that is not handled writes one observation and one change per render and per asset.
+
+| Treatment | For |
+|---|---|
+| dropped | cookie values, sizes, addresses, scan date, and headers that measure the request (`droppedHeaders`) |
+| name kept, value emptied | request ids, timings, cache and edge headers (`volatileMarkers`, `cacheHeaders`): the name is evidence, the value is noise |
+| rewritten | CSP nonces, and URLs through `canon.URL`, which removes the query and the fragment |
+| dropped as random | cookie names of 16 characters or more that mix digits and letters without a separator (`randomName`) |
+| sorted | everything but the redirect chain, whose order is the information |
+
+`volatileMarkers` match anywhere in a header name. The proof of a detection is stored with the technology and
+not compared: two renders can cite different evidence. The Fingerprinter's version is stored apart, so an
+upgrade alone writes nothing.
+
+## Versions
+
+`ParseVersion` reads the leading dotted number, up to 6 parts, into an integer array that PostgreSQL compares
+element by element. `1.24` stays `{1,24}`: padding would invent precision. No leading number gives `NULL`,
+which only the unknown version filter matches. `Precision` is true when one version is a strict prefix of
+the other.
+
+## Screenshots
+
+- The hash is 64 bits: the image reduced to 8×8 grey, one bit per pixel above the mean. A distance of
+  `SameImage` (6) or less is the same page.
+- The comparison is with the **last** kept image only. A page that alternates between two looks stores each
+  switch.
+- Keys are the SHA-256 of the re-encoded file, so services showing the same default page share one file.
+- Therefore **a render never deletes a file**, only rows beyond `screenshots.keep`. `CollectGarbage`, hourly
+  in the dispatcher's loop, deletes files that no row names and older than an hour.
+- That hour protects a file written before its transaction commits. A `Storage` must refresh the write time
+  when it stores an existing key, as `Dir.Put` does.
+- `Dir` is the only `Storage`. The API serves a key only when a row names it, and serves none without
+  `render.url`, since `main.go` sets the storage with the dispatcher.
+
+## Pitfalls
+
+- **A fault that always comes from the same page is never counted.** It stays due at the head of the queue,
+  is tried again after each pause, and pauses everyone each time.
+- **A result that cannot be written** is logged and stays due, without a pause: the target is rendered again
+  on a following pass, 2 seconds later at best.
+- **A failure is an observation of the same layer.** The next success differs from it, so a
+  `render_changed` is written even when the page did not move, and even on a first success.
+- **`inactive` services are still rendered**, on the retry curve.
+- **Politeness is by name.** Many domains on one address are not held back.
+
+## Tests
+
+| Guarded | By |
+|---|---|
+| target or renderer, from real answers | `internal/fingerprint/client_test.go` |
+| volatile fields, versions, precision, major | `internal/fingerprint/normalize_test.go` |
+| same image, key traversal | `internal/fingerprint/screenshot_test.go` |
+| URL, politeness, retry curve | `internal/render/dispatcher_test.go` |
+| the whole path: dedup, 429, backoff, missing capture, redirect, major version, paging, garbage collection, pause | `internal/runs/render_integration_test.go` |
+
+No test covers the limit going back up, the 30 second pause, the priority order, or the cap on kept
+screenshots.

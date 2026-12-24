@@ -1,0 +1,99 @@
+---
+description: The screens of the console, what each one is for, and how triage works.
+---
+
+# Interface
+
+The console is served by Recon itself, at its public URL. You sign in once with the API key, and the session
+lasts 30 days. Changing the key ends every session.
+
+```mermaid
+flowchart LR
+  S[Search] --> A[Asset]
+  C[Changes] --> A
+  P[Programs] --> PR[Program]
+  PR --> S
+  W[Wildcards] --> R[Run]
+  W --> S
+  R --> C
+  A -->|pivots, tags| S
+```
+
+## Screens
+
+| Screen | Question it answers | What you do there |
+|---|---|---|
+| **Search** | Which assets are worth a look? | write a [query](search.md), click facets, save it, export it |
+| **Asset** | What do I know about this one, and why is it here? | triage, note, probe now, render now, follow a pivot |
+| **Changes** | What moved since I last looked? | filter with the same language, mark as seen |
+| **Programs** | What am I hunting on? | create a manual program, sync now, open one |
+| **Program** | What is in scope here? | add or close a local rule, pause or archive, set auto-scan, add hosts and URLs |
+| **Wildcards** | What have I not scanned in a while? | scan one, scan the N oldest, turn the certificate feed off for one |
+| **Runs** | What did the last scans bring? | read the last 100 runs, their errors, what each source returned |
+| **Settings** | What is in effect, and is everything up? | rename, delete or alert on a saved search, read the last notifications, sign out |
+
+## Search
+
+- Services are listed by default. The **hosts** view groups them by name or address.
+- The **screenshot grid** is the fastest way to scan a large result by eye.
+- `/` puts the cursor in the query. A click on a facet value adds it, another one removes it.
+- The whole search is in the address, so it can be bookmarked.
+- Export gives URLs, hosts, CSV or JSON lines, up to 100,000 rows. CSV and JSON list the matching assets one
+  by one, in the hosts view too.
+
+## Asset
+
+| Block | Shows |
+|---|---|
+| Screenshot | the latest, and the earlier ones that look different |
+| Technologies | name, version, and the proof behind each |
+| Timeline | every change, newest first |
+| Current state | addresses, HTTP answer, network owner, headers, cookies, next render and probe |
+| Pivots | favicon, scripts and cookies, with how many other assets share each. The ones that link nothing come last |
+| Why it is here | how it was found, step by step |
+
+**Render now** passes every other render. **Probe now** puts the host first in line for the next
+[verification](verification.md) run, so it does nothing while verification is off. When nothing is queued,
+the screen says why.
+
+## Triage
+
+Your own state on an asset, whatever its lifecycle:
+
+| State | Means | Effect |
+|---|---|---|
+| New | never opened | marked in the results |
+| Seen | opened, or marked from the changes feed | none |
+| Interesting | worth coming back to | marked in the results |
+| Ignored | not worth your time | its changes leave the unseen feed |
+
+Opening an asset marks its changes as seen, and turns New into Seen. Interesting and Ignored stay as you
+set them. Tags and a note are free text.
+
+An ignored asset still shows in search and in saved searches. Add `-triage:ignored` to leave it out, or use
+`triage:interesting tag:idor` to come back to what you kept.
+
+**Mark as seen**, on the changes screen, covers everything the current filter matches, including the rows
+not loaded yet.
+
+## Status
+
+The navigation shows whether the sync and the Fingerprinter work, and how many renders are due. A click
+opens what is happening now, refreshed every five seconds:
+
+- the runs in flight and the next ones, with the runner that has them
+- the renders in flight and due, per priority
+- the certificate feed, and what it brought since it connected
+- the last scope sync
+- every failing component, since when and why. A FastRecon that stopped answering shows only here
+
+## What it does not do
+
+- It does not edit the configuration: Settings shows the values in effect, and only whether a secret is
+  set. See [Configuration and operations](operations.md).
+- It deletes nothing but saved searches ([P2](principles.md#p2-nothing-is-deleted)). Rules are closed,
+  programs archived.
+- It does not touch synced rules: a local exclusion narrows them.
+- Editing a rule in place and renaming a manual program are done through the [API](api.md).
+
+Under the hood: [Interface](../agents/interface.md).

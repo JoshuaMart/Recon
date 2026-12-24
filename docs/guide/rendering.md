@@ -1,0 +1,106 @@
+---
+description: When a page is opened in a browser, what that gives, how renders are paced, how screenshots are kept, and the settings.
+---
+
+# Rendering
+
+FastRecon tells whether something answers, cheaply. The Fingerprinter opens the page in a real browser: it
+is slow, and it is the [only source](principles.md#p4-one-producer-per-value) of technologies, versions and
+screenshots.
+
+```mermaid
+flowchart LR
+  A[new or changed<br/>web service] --> Q[(renders due)]
+  B[you: Render now] --> Q
+  C[21 days since<br/>the last one] --> Q
+  Q -->|paced| F[Fingerprinter]
+  F --> T[technologies<br/>and versions]
+  F --> H[headers, cookies,<br/>scripts, favicon]
+  F --> S[screenshot]
+```
+
+## When a render happens
+
+| Trigger | Priority |
+|---|---|
+| you click **Render now** | high |
+| a service answers HTTP for the first time, whatever the status code | normal |
+| its HTTP answer changed: status, title, server, redirects, certificate | normal |
+| 21 days since the last render | low |
+| the Fingerprinter moved to a new major version: everything already rendered | low |
+| the asset is back in scope, or its program active again: within the hour | low |
+
+High goes first, then the oldest. Several triggers on one service still make one render.
+
+What is rendered: in-scope services that answered HTTP, at their root, and the URLs you declared, as
+written, once their service answers. A paused program, an archived asset or a port that speaks no HTTP is
+never rendered.
+
+## What it gives
+
+| Kept | Use it with |
+|---|---|
+| technologies, with version, category and the evidence of each detection | `tech:`, `category:`, `waf:` |
+| redirect chain and headers | `redirect:`, `header:` |
+| cookie names, script hashes, favicon hash | pivots to assets that share them |
+| third-party hosts and web sockets the page opened | `external:`, `websocket:` |
+| robots.txt, llms.txt, sitemap | `has:` |
+| screenshot | the asset page and the grid |
+
+The filters are described in the [search language](search.md). Cookie values are never stored, and values
+that change on every request (dates, request ids, cache status, nonces) are removed, so two renders of the
+same page compare equal.
+
+From the second render on, each technology added, removed or moved to another version is a
+[change](notifications.md). Any other difference is one `render_changed`. Going from `1.24` to `1.24.0` is
+marked as a gain in precision, not an upgrade.
+
+## Pacing and politeness
+
+A recon can bring a thousand services at once. They wait, and nothing is lost on a restart.
+
+| Rule | Value |
+|---|---|
+| renders at once | `render.concurrency`, halved when the Fingerprinter says it is busy, raised by one every 20 successes |
+| per host | 2 at once |
+| per registrable domain | 4 at once |
+| Fingerprinter down or faulty | renders pause 30 seconds, then it is asked again |
+
+A target held back by these limits does not block the others behind it. The activity panel shows the
+renders in flight, the current limit and the queue by priority.
+
+## When a render fails
+
+| What happened | Effect on the asset | Next render |
+|---|---|---|
+| the target did not answer the browser | one inconclusive result, never a step toward `inactive` | 6 h, doubled each time, up to 21 days |
+| the page came back without a screenshot | the rest is kept | same as above |
+| the page redirects elsewhere, to a login for instance | kept without a screenshot | 21 days |
+| the Fingerprinter was busy, down or faulty | none | still due |
+
+## Screenshots
+
+- A screenshot that looks like the previous one is dropped, so an unchanged page is stored once.
+- The last 3 are kept per asset, each with a 320 pixel thumbnail. Older ones are deleted, the
+  render itself stays in the history.
+- Files are on the local disk. The settings page shows the space used, thumbnails not counted.
+- A [notification](notifications.md) is sent when the disk passes the threshold.
+
+## Settings
+
+| Setting | Default | |
+|---|---|---|
+| `render.url` | empty | the Fingerprinter. Empty: renders stay due and stored screenshots are not served |
+| `render.concurrency` | `20` | keep it below the Fingerprinter's own limit. The production stack uses 10 |
+| `render.timeout` | `2m` | one render |
+| `render.periodic` | `504h` | next render after a success, and the longest retry |
+| `render.retry` | `6h` | first retry |
+| `screenshots.dir` | `/data/screenshots` | |
+| `screenshots.quality` | `70` | JPEG quality of the image and its thumbnail |
+| `screenshots.keep` | `3` | per asset |
+| `screenshots.disk_threshold` | `0.9` | share of the disk in use |
+
+The limits per host and per domain, the 30 second pause and what counts as the same image are fixed in the
+code. Periods vary by ±10 %.
+
+Under the hood: [Rendering](../agents/rendering.md)

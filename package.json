@@ -1,0 +1,9 @@
+{
+  "name": "recon",
+  "private": true,
+  "scripts": {
+    "docs:dev": "pnpm --dir docs install && pnpm --dir docs dev",
+    "docs:build": "pnpm --dir docs install --frozen-lockfile && pnpm --dir docs build",
+    "docs:preview": "pnpm --dir docs preview"
+  }
+}

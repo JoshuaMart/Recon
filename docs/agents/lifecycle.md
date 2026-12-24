@@ -1,0 +1,128 @@
+---
+description: The pure state machine, the counters per layer, who may move an asset, how due dates are computed, and what breaks them.
+---
+
+# Lifecycle
+
+How a probe result becomes a state and a next due date. What the states mean and which values are settings:
+[Verification](../guide/verification.md).
+
+```mermaid
+flowchart LR
+  O[outcome per layer<br/>ok, fail, error] --> A[Apply<br/>counters]
+  A --> V[Verdict<br/>state]
+  V --> S[Schedule<br/>due dates]
+  R[host not reached] --> T[Retry<br/>due dates only]
+  V & S & T --> W[(one transaction,<br/>with the observation)]
+```
+
+## Pure functions
+
+`internal/lifecycle` has no database and no clock: time and randomness are arguments.
+
+| Function | Contract |
+|---|---|
+| `Apply` | one layer's counters after one outcome. `countFailures` false (a recon) only lets an `ok` reset |
+| `Verdict` | the state from **all** the stored layers, not only those of this pass |
+| `Schedule` | the next dates from the state, the stage that ran and the failing layers |
+| `Retry` | moves the date of a stage that measured nothing, counts nothing |
+
+`Writer.Settle` (`internal/inventory/settle.go`) is the only caller that ties them together. It reads the
+layers, applies, writes the state and its change, then the dates.
+
+`main.go` builds the cadences from `DefaultCadences` and overrides `Resolve`, `Full` and `Dormant` only. The
+curves, `Promote`, `FullFloor`, `GiveUp`, `Jitter` and the thresholds are constants, whatever the comment
+on `Cadences` says.
+
+## Counters
+
+`asset_layer` holds two per layer, for `dns`, `tcp`, `http` and `fingerprint`.
+
+| Outcome | Informative | Non informative |
+|---|---|---|
+| `ok` | 0 | 0 |
+| `fail` | +1, the first one is dated | 0 |
+| `error` | unchanged | +1 |
+
+- A layer is dead at `DeadFailures` informative failures with `DeadFloor` elapsed since the first. The worst
+  layer decides the state.
+- Because `Verdict` reads every layer, a host whose ports are closed can be declared `inactive` by a
+  `resolve` that succeeded, once the 24 hours have passed.
+- `fingerprint` is skipped for death. It only counts as an observer.
+- `Observers` says who must fail for `unobservable`: `dns` alone for a host, so filtered ports never do it.
+  A service needs `http` and `fingerprint`, and an observer that never ran does not count as failing.
+  Without a Fingerprinter, no service becomes `unobservable`.
+
+The outcomes come from `internal/ingest/qualify.go`, `services` in `ingest.go`, and `DeadOrigin`: see
+[Ingestion](ingestion.md).
+
+## Who may move what
+
+| Who | Moves |
+|---|---|
+| a verification or candidate run (`Settle` with `Verify`) | anything the verdict says |
+| a recon (`Settle` without) | `candidate` or `archived` to `active`, nothing else. An `ok` still resets the counters, so a `flapping` host seen alive waits for its next probe to be `active` |
+| a render (`Settle` on `fingerprint`, `Verify` true) | a declared URL to `active`, a service to or from `unobservable` |
+| `followHost`, when a host is `inactive` after a pass | its services to `inactive`, without touching their counters |
+| `Schedule`, through `Plan.Archive` | `candidate` to `archived` |
+| `archiveStale`, every scheduler pass, verification on or off | `inactive` and `unobservable` to `archived` |
+| the CT writer | `archived` to `candidate`: see [CT](ct.md) |
+
+A recon that lists an archived name without resolving it leaves it archived.
+
+## Due dates
+
+The dates on `asset_current` are the queue. No table says "to do".
+
+| Rule | Where |
+|---|---|
+| only an in-scope `fqdn` gets dates. `Settle` clears them otherwise | `Settle`, `SyncSchedule` |
+| **the stage that ran always moves its own date past now**, or the host is due again on the next tick, forever | `Schedule`, `Retry` |
+| a `full` contains a `resolve`: a host due for both is only taken by the `full` | `DueResolve` |
+| a failing host's `full` never comes back sooner than `FullFloor`: with the oldest date, it would starve the rest | `Schedule`, `Retry` |
+| the tier returns to 0 on any state change, and grows on every flapping pass, whichever stage ran | `Settle` |
+| a candidate promoted by a `resolve` gets its `full` at a random point of `Promote`. One promoted by a `full` does not need another | `Schedule` |
+| a recon writes dates only on a host it created or moved | `Settle` |
+| a rule or program change clears and fills dates in its own transaction | `SyncSchedule` |
+
+A target missing from the report is settled with no outcome, like one listed but not reached. A run that
+fails or times out moves nothing: its hosts are taken again on the next tick, every 5 seconds.
+
+Selection is `enqueueVerification` in `internal/runs/scheduler.go`. A partial unique index allows one queued
+or running verification, so the insert is attempted on every pass and usually does nothing. Hosts in the CT
+lane are excluded from it, and have their own queries.
+
+`ProbeHostNow` writes the epoch, so the host is ahead of any backlog. `ScheduleFullNow` (manual entry) does
+not check for `archived`: declaring an archived host again probes it once, and it revives if it answers.
+
+## Pitfalls
+
+- **`Verdict` asks for an `ok` only to leave `candidate` or `archived`.** From any other state, no failing
+  layer means `active`. A service made `inactive` by `followHost` has clean counters, so a single `error`,
+  from a failed render for instance, makes it `active` on a dead host. The host's next weekly pass puts it back, and
+  nothing does once the host is archived.
+- **`flapping` has no exit without an `ok` or a death.** An `error` does not clear an informative failure,
+  so a host that refused once and is filtered since keeps its daily `full`, and never turns `unobservable`.
+- **A failing `http` layer never speeds up its host.** Only services have that layer, only hosts have dates,
+  so the `http` case of `Schedule` is not reached in production. A dead origin is confirmed over three
+  nominal `full`.
+- **Declared URLs have no `http` layer**, although `Observers` lists it. They never leave `active`, even
+  when their service is archived. IP assets have no layer at all, and keep their first state.
+- **`GiveUp` counts from `first_seen`** and is read at the end of the curve only, so a new candidate leaves
+  around day 16. An old name revived by a certificate is archived again at the end
+  of its curve, about 4 days, not 14.
+- **`Settle` takes no row lock.** A render and a report can settle the same service at once, each on the
+  other's old counters. The next pass corrects it.
+- **More than 24 open ports** on a host means none of its services is measured in that pass, known ones
+  included.
+
+## Tests
+
+| Guarded | By |
+|---|---|
+| transitions, the 24 hour floor, observers, a recon counting nothing | `lifecycle_test.go` |
+| curves, promotion, jitter, no date left in the past | `schedule_test.go` |
+| death by ports and by `nxdomain`, services following, unreached hosts, unswept ports, wildcard answers | `internal/runs/verification_integration_test.go` |
+
+No test covers `archiveStale`, dead-origin signatures, `Retry` alone, or what a render does to an `inactive`
+service.
