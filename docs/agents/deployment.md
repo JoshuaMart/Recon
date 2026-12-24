@@ -100,9 +100,8 @@ together. One script serves the nightly loop, the Makefile and the integration t
 | written as `.part`, then renamed | a dump cut short is not taken for a good one |
 | `verify` reads the schema version and the `instance` row | an empty restore would otherwise pass |
 
-- **In `loop`, `once` is the condition of an `if`, where the shell ignores `set -e`.** A `pg_dump` that fails
-  there is still renamed to `.dump`, old dumps are pruned, and the day counts as done. `make backup` is not
-  concerned.
+- **In `loop`, `once` is the condition of an `if`, where the shell ignores `set -e`.** Each step of `once`
+  therefore checks its own failure and returns. Keep that when adding one.
 - The Makefile targets only know the local stack and `var/backups`.
 - `make restore` stops Recon first, and leaves it stopped if the restore fails.
 
@@ -115,7 +114,7 @@ together. One script serves the nightly loop, the Makefile and the integration t
 | `test` | unit tests, with the race detector | yes |
 | `integration` | the same with `-tags integration`, on real PostgreSQL containers | `make test-integration` |
 | `image` | the image builds, both Compose files parse | no |
-| `web` | types, then a build | types only |
+| `web` | types, tests, then a build | all but the build |
 | `docs` | the site builds | `pnpm run docs:build` |
 | `secrets` | gitleaks on the whole history | the pre-commit hook, on what is staged |
 
@@ -131,9 +130,9 @@ together. One script serves the nightly loop, the Makefile and the integration t
 
 | Guarded | By |
 |---|---|
-| a dump restores over damaged data, a truncated one changes nothing, a file that is not a dump is refused | `internal/store/store_integration_test.go` |
+| a failed nightly dump keeps the good ones, a dump restores over damaged data, a truncated one changes nothing, a file that is not a dump is refused | `internal/store/store_integration_test.go` |
 | the example file equals the defaults, every setting reaches the settings page, no secret does | `internal/config/config_test.go` |
 | the runner settings | `TestRunnerValidation` |
 
-Not covered: the `loop` mode of the backup and its pruning, the isolation in CI, and that the two Compose files
+Not covered: the pruning of old dumps, the isolation in CI, and that the two Compose files
 agree with each other and with `.env.example`.

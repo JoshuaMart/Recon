@@ -170,3 +170,31 @@ func (q *Queries) OpenRule(ctx context.Context, arg OpenRuleParams) (ScopeRule, 
 	)
 	return i, err
 }
+
+const setRuleNote = `-- name: SetRuleNote :one
+UPDATE scope_rule SET note = $2 WHERE id = $1 RETURNING id, program_id, kind, matcher, pattern, origin, note, valid_from, valid_to
+`
+
+type SetRuleNoteParams struct {
+	ID   uuid.UUID `json:"id"`
+	Note *string   `json:"note"`
+}
+
+// The note is not part of what the rule means: changing it keeps the rule, and
+// the wildcard that hangs on it.
+func (q *Queries) SetRuleNote(ctx context.Context, arg SetRuleNoteParams) (ScopeRule, error) {
+	row := q.db.QueryRow(ctx, setRuleNote, arg.ID, arg.Note)
+	var i ScopeRule
+	err := row.Scan(
+		&i.ID,
+		&i.ProgramID,
+		&i.Kind,
+		&i.Matcher,
+		&i.Pattern,
+		&i.Origin,
+		&i.Note,
+		&i.ValidFrom,
+		&i.ValidTo,
+	)
+	return i, err
+}

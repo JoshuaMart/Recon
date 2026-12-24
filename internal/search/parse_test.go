@@ -74,6 +74,21 @@ func TestPrintingBackKeepsMeaning(t *testing.T) {
 	}
 }
 
+func TestANegationOfANegationPrintsBack(t *testing.T) {
+	for _, in := range []string{`-(-cdn:*)`, `NOT (NOT has:tech)`, `-(-(port:80 OR port:443))`} {
+		n, err := Parse(in)
+		if err != nil {
+			t.Fatalf("Parse(%q): %v", in, err)
+		}
+		if again, err := Parse(n.String()); err != nil || again.String() != n.String() {
+			t.Errorf("%q printed %q, which reads as %v %v", in, n.String(), again, err)
+		}
+		if _, ok := n.(Not).Node.(Not); !ok {
+			t.Fatalf("%q lost a negation", in)
+		}
+	}
+}
+
 func TestRegexWithAnEscapedSlash(t *testing.T) {
 	n, err := Parse(`final_url:/\/admin\// status:200`)
 	if err != nil {

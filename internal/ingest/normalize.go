@@ -26,12 +26,15 @@ type DNSData struct {
 // settings, so only counts are kept, which still tell "nothing else is open"
 // from "nothing else was tried".
 type TCPData struct {
-	Scanned     int      `json:"scanned"`
-	Open        int      `json:"open"`
-	Refused     int      `json:"refused"`
-	Filtered    int      `json:"filtered"`
-	Unknown     int      `json:"unknown"`
-	OpenPorts   []int    `json:"open_ports,omitempty"`
+	Scanned   int   `json:"scanned"`
+	Open      int   `json:"open"`
+	Refused   int   `json:"refused"`
+	Filtered  int   `json:"filtered"`
+	Unknown   int   `json:"unknown"`
+	OpenPorts []int `json:"open_ports,omitempty"`
+	// UnseenPorts were open and this sweep says nothing of them: everything
+	// timed out, or a CDN address was swept on two ports. Not closed.
+	UnseenPorts []int    `json:"unseen_ports,omitempty"`
 	ScanLimited bool     `json:"scan_limited,omitempty"`
 	CDN         []string `json:"cdn,omitempty"`
 }
@@ -87,6 +90,28 @@ func normalizeTCP(h Host) TCPData {
 	slices.Sort(d.CDN)
 	d.CDN = slices.Compact(d.CDN)
 	return d
+}
+
+// carryPorts keeps the ports known to be open that this sweep cannot speak for,
+// so that neither losing them nor finding them again reads as a change. A sweep
+// with an answer says that a port it tried and did not list is not open.
+func (d *TCPData) carryPorts(old TCPData, conclusive bool, swept []int) {
+	for _, p := range append(slices.Clone(old.OpenPorts), old.UnseenPorts...) {
+		if slices.Contains(d.OpenPorts, p) || (conclusive && slices.Contains(swept, p)) {
+			continue
+		}
+		d.UnseenPorts = append(d.UnseenPorts, p)
+	}
+	slices.Sort(d.UnseenPorts)
+}
+
+// swept are the ports a sweep tried: the run's, or the two a CDN's address is
+// swept on.
+func (d TCPData) swept(ports []int) []int {
+	if d.ScanLimited {
+		return []int{80, 443}
+	}
+	return ports
 }
 
 func normalizeHTTP(h *HTTP) HTTPData {

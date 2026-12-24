@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { page } from '$app/state';
 	import { api, ApiError } from '#lib/api.ts';
-	import { ago, dateTime, duration, label } from '#lib/format.ts';
+	import { ago, dateTime, duration, label, runKind } from '#lib/format.ts';
 	import type { Run } from '#lib/types.ts';
 
 	const id = $derived(page.params.id ?? '');
@@ -15,11 +15,9 @@
 			.catch((e) => (error = e instanceof ApiError && e.status === 404 ? 'No run has this id.' : String(e)));
 	});
 
-	const sources = $derived.by(() => {
-		const s = run?.report?.sources;
-		if (!s || typeof s !== 'object') return [];
-		return Object.entries(s as Record<string, Record<string, unknown>>);
-	});
+	/** What each source answered: a list, whose entries leave out what they have not. */
+	const sources = $derived((run?.report?.sources ?? []) as ({ name: string } & Record<string, unknown>)[]);
+	const columns = $derived([...new Set(sources.flatMap((s) => Object.keys(s)))].filter((k) => k !== 'name'));
 	const scalar = (v: unknown) => (v === null || typeof v !== 'object' ? String(v) : JSON.stringify(v));
 </script>
 
@@ -34,7 +32,7 @@
 	{:else}
 		<div class="page-head">
 			<div>
-				<h1>{run.kind === 'recon' ? 'Recon' : 'Verification'} {#if run.apex}<span class="mono">*.{run.apex}</span>{/if}</h1>
+				<h1>{runKind(run.kind)} {#if run.apex}<span class="mono">*.{run.apex}</span>{/if}</h1>
 				<p>{label(run.state)} · {run.stage} · by {run.trigger} · queued {ago(run.queued_at)} · took {duration(run.started_at, run.finished_at)}</p>
 			</div>
 			<div class="head-actions">
@@ -58,10 +56,10 @@
 					<h2>Per source</h2>
 					<div class="table-wrap flat">
 						<table>
-							<thead><tr><th scope="col">Source</th>{#each Object.keys(sources[0][1]) as k (k)}<th scope="col">{label(k)}</th>{/each}</tr></thead>
+							<thead><tr><th scope="col">Source</th>{#each columns as k (k)}<th scope="col">{label(k)}</th>{/each}</tr></thead>
 							<tbody>
-								{#each sources as [name, s] (name)}
-									<tr><td class="mono">{name}</td>{#each Object.values(s) as v, i (i)}<td class="num">{scalar(v)}</td>{/each}</tr>
+								{#each sources as s (s.name)}
+									<tr><td class="mono">{s.name}</td>{#each columns as k (k)}<td class="num">{s[k] === undefined ? '—' : scalar(s[k])}</td>{/each}</tr>
 								{/each}
 							</tbody>
 						</table>

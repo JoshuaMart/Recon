@@ -315,7 +315,7 @@
 								<span class="mono muted q">{s.query || 'everything'}{s.view === 'hosts' ? ' · hosts' : ''}</span>
 							</div>
 						{/if}
-						<label class="toggle" title="Alerts are sent from phase 7 on">
+						<label class="toggle" title="Send a message when an asset enters the result">
 							<input type="checkbox" checked={s.alert} onchange={(e) => patch(s, { alert: e.currentTarget.checked })} /> Alert
 						</label>
 						{#if deleting === s.id}
@@ -351,7 +351,7 @@
 					<li>
 						<time class="muted num" datetime={n.created_at} title={dateTime(n.created_at)}>{ago(n.created_at)}</time>
 						<div class="what">
-							<span>{n.kind === 'saved_search' ? `Saved search “${n.title}”: ${n.total} new match${n.total === 1 ? '' : 'es'}` : n.kind === 'ct_live' ? `${n.title}: ${n.total} name${n.total === 1 ? '' : 's'} from certificates now serving HTTP` : n.title}</span>
+							<span>{n.kind === 'saved_search' ? `Saved search “${n.title}”: ${n.total} new match${n.total === 1 ? '' : 'es'}` : n.kind === 'ct_live' ? `${n.title}: ${n.total} service${n.total === 1 ? '' : 's'} live on names from certificates` : n.title}</span>
 							{#if n.items.length}
 								<span class="mono muted q">{n.items.slice(0, 3).join(' · ')}{n.total > 3 ? ` · and ${n.total - 3} more` : ''}</span>
 							{/if}

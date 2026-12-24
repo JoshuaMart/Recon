@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -255,5 +256,85 @@ func TestConcurrentTriageEditsBothLand(t *testing.T) {
 			t.Fatalf("one edit erased the other: %v", tr)
 		}
 		c.do("PATCH", "/api/assets/"+id+"/triage", `{"tags":[],"note":""}`)
+	}
+}
+
+// Two edits of a program in flight both land: every field is written back, so
+// each must read the other's.
+func TestConcurrentProgramEditsBothLand(t *testing.T) {
+	c := newClient(t)
+	_, p := c.do("POST", "/api/programs", `{"name":"Acme"}`)
+	path := "/api/programs/" + p["id"].(string)
+	for i := range 20 {
+		done := make(chan struct{}, 2)
+		go func() { c.do("PATCH", path, `{"auto_scan":"on_new"}`); done <- struct{}{} }()
+		go func() { c.do("PATCH", path, `{"state":"paused"}`); done <- struct{}{} }()
+		<-done
+		<-done
+		_, got := c.do("GET", path, "")
+		if got["auto_scan"] != "on_new" || got["state"] != "paused" {
+			t.Fatalf("round %d, one edit erased the other: %v %v", i, got["auto_scan"], got["state"])
+		}
+		c.do("PATCH", path, `{"state":"active","auto_scan":null}`)
+	}
+}
+
+// The note of a rule says nothing of its scope: its wildcard stays the same.
+func TestEditingANoteKeepsTheWildcard(t *testing.T) {
+	c := newClient(t)
+	_, p := c.do("POST", "/api/programs", `{"name":"Acme","auto_scan":"on_new"}`)
+	path := "/api/programs/" + p["id"].(string)
+	_, rule := c.do("POST", path+"/rules", `{"kind":"include","matcher":"apex","pattern":"acme.com"}`)
+	wildcards := func() []any { _, got := c.do("GET", path, ""); return got["wildcards"].([]any) }
+	before := wildcards()[0].(map[string]any)["id"]
+	code, edited := c.do("PATCH", path+"/rules/"+rule["id"].(string), `{"note":"ask first"}`)
+	if code != 200 || edited["id"] != rule["id"] || edited["note"] != "ask first" {
+		t.Fatalf("edit = %d %v", code, edited)
+	}
+	after := wildcards()
+	if len(after) != 1 || after[0].(map[string]any)["id"] != before {
+		t.Errorf("wildcards = %v, want %v alone", after, before)
+	}
+	// A rule that means something else is a new one.
+	if code, moved := c.do("PATCH", path+"/rules/"+rule["id"].(string), `{"pattern":"acme.io"}`); code != 200 || moved["id"] == rule["id"] {
+		t.Errorf("a new pattern = %d %v", code, moved["id"])
+	}
+}
+
+func TestAnswersAreReadable(t *testing.T) {
+	c := newClient(t)
+	_, p := c.do("POST", "/api/programs", `{"name":"Acme"}`)
+	path := "/api/programs/" + p["id"].(string)
+	c.do("POST", path+"/rules", `{"kind":"include","matcher":"apex","pattern":"acme.com"}`)
+	c.do("POST", path+"/assets", `{"entries":["api.acme.com"]}`)
+	if _, err := c.st.Pool.Exec(t.Context(), `UPDATE asset_current SET headers = '{"server": "nginx"}'`); err != nil {
+		t.Fatal(err)
+	}
+	_, page := c.do("GET", "/api/search?view=assets&q=host:api.acme.com", "")
+	_, a := c.do("GET", "/api/assets/"+page["rows"].([]any)[0].(map[string]any)["asset_id"].(string), "")
+	cur := a["current"].(map[string]any)
+	if h, _ := cur["headers"].(map[string]any); h["server"] != "nginx" || cur["key"] != "api.acme.com" {
+		t.Errorf("headers = %v, want them as JSON", cur["headers"])
+	}
+
+	_, got := c.do("GET", path, "")
+	_, q := c.do("POST", "/api/wildcards/"+got["wildcards"].([]any)[0].(map[string]any)["id"].(string)+"/recon", "")
+	if _, run := c.do("GET", "/api/runs/"+q["run_id"].(string), ""); run["apex"] != "acme.com" {
+		t.Errorf("a recon's page does not name its wildcard: %v", run)
+	}
+}
+
+// An expression PostgreSQL does not read is refused when it is typed, not
+// saved to fail at every evaluation.
+func TestABadRegexIsRefused(t *testing.T) {
+	c := newClient(t)
+	const q = "title:/a(?i:b)/"
+	for _, path := range []string{"/api/search?q=", "/api/search/facets?q=", "/api/search/export?q=", "/api/changes?q="} {
+		if code, body := c.do("GET", path+url.QueryEscape(q), ""); code != 400 || body["error"] != "bad_value" {
+			t.Errorf("%s = %d %v", path, code, body)
+		}
+	}
+	if code, body := c.do("POST", "/api/saved-searches", `{"name":"x","query":"`+q+`","alert":true}`); code != 400 {
+		t.Errorf("saved: %d %v", code, body)
 	}
 }

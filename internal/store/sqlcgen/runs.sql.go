@@ -132,6 +132,23 @@ func (q *Queries) CountRunning(ctx context.Context, runner string) (int32, error
 	return column_1, err
 }
 
+const dropStrandedRuns = `-- name: DropStrandedRuns :execrows
+UPDATE run r SET state = 'failed', finished_at = $1::timestamptz, error = 'the program is ' || p.state
+FROM program p
+WHERE p.id = r.program_id AND p.state <> 'active' AND r.state = 'queued' AND r.kind IN ('verification', 'candidate')
+`
+
+// A verification or candidate run queued for a program paused since is never
+// claimed, and one of each kind may wait over all programs: it would block the
+// others. Its hosts lost their dates, and get new ones with the program.
+func (q *Queries) DropStrandedRuns(ctx context.Context, now time.Time) (int64, error) {
+	result, err := q.db.Exec(ctx, dropStrandedRuns, now)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const enqueueRun = `-- name: EnqueueRun :one
 INSERT INTO run (program_id, kind, stage, wildcard_id, trigger, queued_at)
 VALUES ($1, $2, $3, $5, $4, $6::timestamptz)
@@ -604,6 +621,44 @@ func (q *Queries) TimeOutRuns(ctx context.Context, now time.Time) ([]TimeOutRuns
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const waitingPrograms = `-- name: WaitingPrograms :many
+SELECT r.program_id FROM run r
+WHERE r.kind = $1 AND r.state IN ('failed', 'timed_out') AND r.started_at IS NOT NULL
+  AND r.queued_at > $2::timestamptz - interval '1 day'
+  AND NOT EXISTS (SELECT 1 FROM run s WHERE s.program_id = r.program_id AND s.kind = r.kind
+                  AND s.state = 'succeeded' AND s.queued_at > r.queued_at)
+GROUP BY r.program_id
+HAVING max(r.finished_at) + LEAST(interval '1 minute' * power(2, LEAST(count(*) - 1, 10)), interval '30 minutes') > $2::timestamptz
+`
+
+type WaitingProgramsParams struct {
+	Kind string    `json:"kind"`
+	Now  time.Time `json:"now"`
+}
+
+// The programs whose last runs of this kind failed, and that wait before the
+// next one: a minute, doubled at each failure in a row, half an hour at most.
+// Their hosts are still due, so without this the same run is queued at once.
+func (q *Queries) WaitingPrograms(ctx context.Context, arg WaitingProgramsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, waitingPrograms, arg.Kind, arg.Now)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var program_id uuid.UUID
+		if err := rows.Scan(&program_id); err != nil {
+			return nil, err
+		}
+		items = append(items, program_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

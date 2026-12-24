@@ -366,3 +366,87 @@ func TestRetryGoesOnlyToTheChannelsThatFailed(t *testing.T) {
 		t.Fatalf("got %+v", n)
 	}
 }
+
+// A message already tried is closed: a channel may have it, and would never
+// get what joins it.
+func TestAnEventDoesNotJoinAMessageWaitingForItsRetry(t *testing.T) {
+	st := storetest.New(t)
+	c := newClock()
+	ok, down := &recorder{name: "discord"}, &recorder{name: "webhook", fails: 1}
+	s := &Sender{Q: st.Q, Channels: []Channel{ok, down}, Log: quiet, Now: c.now}
+	e := Event{Kind: KindSavedSearch, Group: "search:1", Title: "Hosts", Items: []string{"a"}, Window: time.Minute}
+	enqueue(t, st, e, c.now())
+	c.add(time.Minute)
+	if err := s.Pass(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	e.Items = []string{"b"}
+	enqueue(t, st, e, c.now())
+	for range 3 {
+		c.add(time.Hour)
+		if err := s.Pass(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if ok.got != 2 || down.got != 3 {
+		t.Fatalf("discord got %d, webhook %d: want both events on each, 2 and 3 with the retry", ok.got, down.got)
+	}
+}
+
+// An alert edited while a pass runs starts over: the pass must not mark the
+// new query as evaluated, or its whole result would notify next.
+func TestAnAlertEditedDuringAPassStartsOver(t *testing.T) {
+	st := storetest.New(t)
+	ctx := context.Background()
+	c := newClock()
+	pid := program(t, st)
+	host(t, st, pid, "a.acme.com")
+	s, err := st.Q.CreateSavedSearch(ctx, sqlcgen.CreateSavedSearchParams{Name: "Hosts", Query: "host:none.acme.com", View: "services", Alert: true, Now: c.now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ev := &Evaluator{Pool: st.Pool, Q: st.Q, Log: quiet, Now: c.now, PublicURL: "http://recon.test"}
+	if err := ev.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	read, err := st.Q.AlertingSearches(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Q.UpdateSavedSearch(ctx, sqlcgen.UpdateSavedSearchParams{ID: s.ID, Name: s.Name, Query: "kind:fqdn", View: s.View, Alert: true, Now: c.now()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := ev.evaluate(ctx, read[0]); err != nil {
+		t.Fatal(err)
+	}
+	if err := ev.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := notifications(t, st); len(got) != 0 {
+		t.Fatalf("the edited alert notified what it already matched: %+v", got)
+	}
+}
+
+// A component that left the configuration while failing is not checked any
+// more: it must not stay a problem forever.
+func TestWatcherForgetsWhatIsNoLongerChecked(t *testing.T) {
+	st := storetest.New(t)
+	c := newClock()
+	down := func(context.Context) (bool, string) { return false, "unreachable" }
+	w := &Watcher{Pool: st.Pool, Q: st.Q, Log: quiet, Now: c.now, BrokenAfter: 5 * time.Minute, Checks: []Check{
+		{Component: "CT feed", Probe: down}, {Component: "FastRecon", Probe: down},
+	}}
+	for range 2 {
+		if err := w.Pass(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		w.Checks = w.Checks[1:]
+	}
+	got, err := st.Q.FailingComponents(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Component != "FastRecon" {
+		t.Fatalf("failing = %+v, want FastRecon only", got)
+	}
+}

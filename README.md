@@ -83,7 +83,7 @@ Everything but ScopesExtractor starts with `make up`. Production, on a VPS behin
 You need Go 1.27, Node.js 24, pnpm, golangci-lint and sqlc.
 
 ```sh
-make check               # lint, unit tests, generated code, interface types
+make check               # lint, unit tests, generated code, interface
 make test-integration    # needs Docker
 make ui-dev              # the interface with reload, on :5173
 pnpm run docs:dev        # the documentation, on :4321

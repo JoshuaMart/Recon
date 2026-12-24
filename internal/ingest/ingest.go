@@ -3,6 +3,7 @@ package ingest
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/netip"
@@ -11,11 +12,13 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/JoshuaMart/recon/internal/canon"
 	"github.com/JoshuaMart/recon/internal/enrich"
 	"github.com/JoshuaMart/recon/internal/inventory"
 	"github.com/JoshuaMart/recon/internal/lifecycle"
+	"github.com/JoshuaMart/recon/internal/scope"
 	"github.com/JoshuaMart/recon/internal/store/sqlcgen"
 )
 
@@ -81,7 +84,12 @@ type ingester struct {
 
 // Ingest writes a report into the inventory, inside q's transaction.
 func Ingest(ctx context.Context, q *sqlcgen.Queries, in Input) (Summary, error) {
-	c, _, err := inventory.Rules(ctx, q, in.Run.ProgramID)
+	c, rules, err := inventory.Rules(ctx, q, in.Run.ProgramID)
+	if err != nil {
+		return Summary{}, err
+	}
+	// Paused while the run was out: its hosts must not get dates back.
+	p, err := q.GetProgram(ctx, in.Run.ProgramID)
 	if err != nil {
 		return Summary{}, err
 	}
@@ -89,7 +97,7 @@ func Ingest(ctx context.Context, q *sqlcgen.Queries, in Input) (Summary, error) 
 		in: in,
 		w: &inventory.Writer{
 			Q: q, ProgramID: in.Run.ProgramID, Classifier: c, RunID: &in.Run.ID, Now: in.Now,
-			ProgramActive: true, Cadences: in.Cadences, Rand: in.Rand,
+			ProgramActive: p.State == "active", Cadences: in.Cadences, Rand: in.Rand,
 		},
 		ver:  in.Report.Run.Version,
 		seen: map[string]bool{},
@@ -126,10 +134,32 @@ func Ingest(ctx context.Context, q *sqlcgen.Queries, in Input) (Summary, error) 
 			return Summary{}, err
 		}
 	}
+	// A rule written while the report was being taken could not see what this
+	// transaction writes: classify again with the rules in force now.
+	if _, after, err := inventory.Rules(ctx, q, in.Run.ProgramID); err != nil {
+		return Summary{}, err
+	} else if !sameRules(rules, after) {
+		if _, err := inventory.Reclassify(ctx, q, in.Run.ProgramID, in.Now); err != nil {
+			return Summary{}, err
+		}
+	}
 	if g.sum.ObsSubmitted > 0 {
 		g.sum.DedupRate = float64(g.sum.ObsSubmitted-g.sum.ObsWritten) / float64(g.sum.ObsSubmitted)
 	}
 	return g.sum, nil
+}
+
+func sameRules(a, b []scope.Rule) bool {
+	in := make(map[scope.Rule]bool, len(a))
+	for _, r := range a {
+		in[r] = true
+	}
+	for _, r := range b {
+		if !in[r] {
+			return false
+		}
+	}
+	return len(a) == len(b)
 }
 
 // inPerimeter is the scanner kept honest: a recon reports on its wildcard, a
@@ -158,7 +188,7 @@ func (g *ingester) host(ctx context.Context, h Host) error {
 	g.seen[name] = true
 
 	outcome, dnsState, observe := qualifyDNS(h, g.sum.Degraded)
-	host, err := g.hostAsset(ctx, name, h, observe)
+	host, err := g.hostAsset(ctx, name, h, observe && outcome == OK)
 	if err != nil {
 		return err
 	}
@@ -190,6 +220,15 @@ func (g *ingester) host(ctx context.Context, h Host) error {
 			cdn = &d.CDN[0]
 		}
 		tcpOutcome, tcpState := qualifyTCP(d)
+		if old, err := g.w.Q.LastData(ctx, sqlcgen.LastDataParams{AssetID: host.ID, Layer: "tcp"}); err == nil {
+			var o TCPData
+			if err := json.Unmarshal(old, &o); err != nil {
+				return err
+			}
+			d.carryPorts(o, tcpOutcome != Error, d.swept(g.in.Ports))
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
 		if err := g.observe(ctx, host.ID, "tcp", tcpOutcome, d); err != nil {
 			return err
 		}
@@ -200,8 +239,8 @@ func (g *ingester) host(ctx context.Context, h Host) error {
 	}
 	nw := g.in.GeoIP.First(ips)
 	if err := g.w.Q.SetDNSCurrent(ctx, sqlcgen.SetDNSCurrentParams{
-		AssetID: host.ID, DnsState: &dnsState, Ips: ips, Cname: dns.CNAME, Cdn: cdn,
-		Asn: optInt32(nw.ASN), AsnOrg: optStr(nw.ASOrg), Country: optStr(nw.Country),
+		AssetID: host.ID, DnsState: &dnsState, Ips: ips, Cname: dns.CNAME, Swept: tcp != nil, Cdn: cdn,
+		Asn: optInt64(nw.ASN), AsnOrg: optStr(nw.ASOrg), Country: optStr(nw.Country),
 	}); err != nil {
 		return err
 	}
@@ -222,12 +261,17 @@ func (g *ingester) host(ctx context.Context, h Host) error {
 	return g.services(ctx, host.ID, name, h, *tcp, ips, cdn)
 }
 
-func (g *ingester) hostAsset(ctx context.Context, name string, h Host, observe bool) (inventory.Written, error) {
+func (g *ingester) hostAsset(ctx context.Context, name string, h Host, sighting bool) (inventory.Written, error) {
 	if g.in.verify() {
 		// A target comes from the inventory, so the asset exists.
 		a, err := g.w.Q.GetAssetByKey(ctx, sqlcgen.GetAssetByKeyParams{ProgramID: g.in.Run.ProgramID, Kind: inventory.KindFQDN, Key: name})
 		if err != nil {
 			return inventory.Written{}, err
+		}
+		if sighting {
+			if err := g.w.Q.SeeAsset(ctx, sqlcgen.SeeAssetParams{AssetID: a.ID, Now: g.in.Now}); err != nil {
+				return inventory.Written{}, err
+			}
 		}
 		return inventory.Written{ID: a.ID, Scope: a.ScopeStatus}, nil
 	}
@@ -239,7 +283,7 @@ func (g *ingester) hostAsset(ctx context.Context, name string, h Host, observe b
 	slices.Sort(sources)
 	w, err := g.w.Upsert(ctx, inventory.Asset{
 		ProgramID: g.in.Run.ProgramID, Kind: inventory.KindFQDN, Key: name, Host: name, Wildcard: g.in.Run.WildcardID,
-		Source: "fastrecon", Lifecycle: lifecycleState, Sighting: observe,
+		Source: "fastrecon", Lifecycle: lifecycleState, Sighting: sighting,
 		Path: []map[string]any{{"step": "enumerated", "run": g.in.Run.ID, "wildcard": g.in.Apex, "sources": sources}},
 	})
 	if err == nil && w.New {
@@ -295,10 +339,7 @@ func (g *ingester) services(ctx context.Context, hostID uuid.UUID, name string, 
 	// open was refused says that a given port was, and only for a port it
 	// tried. A CDN address is swept on 80 and 443 alone.
 	clean := tcp.Filtered == 0 && tcp.Unknown == 0 && tcp.Refused == tcp.Scanned-tcp.Open
-	swept := g.in.Ports
-	if tcp.ScanLimited {
-		swept = []int{80, 443}
-	}
+	swept := tcp.swept(g.in.Ports)
 	for _, s := range known {
 		if s.Port == nil || slices.Contains(tcp.OpenPorts, int(*s.Port)) || !slices.Contains(swept, int(*s.Port)) {
 			continue
@@ -311,6 +352,9 @@ func (g *ingester) services(ctx context.Context, hostID uuid.UUID, name string, 
 			return err
 		}
 		if _, _, err := g.settle(ctx, s.ID, inventory.KindService, map[string]string{"http": outcome}, false); err != nil {
+			return err
+		}
+		if err := g.recheck(ctx, hostID, s.ID, outcome); err != nil {
 			return err
 		}
 	}
@@ -344,8 +388,19 @@ func (g *ingester) service(ctx context.Context, hostID uuid.UUID, name string, p
 		if err := g.observe(ctx, svc.ID, "http", Error, map[string]any{"http": "no_answer"}); err != nil {
 			return err
 		}
-		_, _, err := g.settle(ctx, svc.ID, inventory.KindService, map[string]string{"http": Error}, svc.New)
-		return err
+		_, after, err := g.settle(ctx, svc.ID, inventory.KindService, map[string]string{"http": Error}, svc.New)
+		if err != nil {
+			return err
+		}
+		if after == lifecycle.Inactive || after == lifecycle.Archived {
+			// It died with its host, and its port is open again: known, and
+			// not confirmed to be a web service, as on the first day.
+			if err := g.w.SetLifecycle(ctx, svc.ID, lifecycle.Candidate); err != nil {
+				return err
+			}
+			g.counted(after, lifecycle.Candidate)
+		}
+		return nil
 	}
 	d := normalizeHTTP(p.HTTP)
 	outcome := OK
@@ -366,6 +421,9 @@ func (g *ingester) service(ctx context.Context, hostID uuid.UUID, name string, p
 	if _, _, err := g.settle(ctx, svc.ID, inventory.KindService, map[string]string{"http": outcome}, svc.New); err != nil {
 		return err
 	}
+	if err := g.recheck(ctx, hostID, svc.ID, outcome); err != nil {
+		return err
+	}
 	httpState := "responding"
 	if outcome == Fail {
 		httpState = "dead_origin"
@@ -374,7 +432,7 @@ func (g *ingester) service(ctx context.Context, hostID uuid.UUID, name string, p
 	if err := g.w.Q.SetHTTPCurrent(ctx, sqlcgen.SetHTTPCurrentParams{
 		AssetID: svc.ID, HttpState: &httpState, StatusCode: optInt32(d.StatusCode), Title: optStr(d.Title),
 		Server: optStr(d.Server), FinalUrl: optStr(d.FinalURL), Scheme: optStr(d.Scheme), Ips: ips, Cdn: cdn,
-		Asn: optInt32(nw.ASN), AsnOrg: optStr(nw.ASOrg), Country: optStr(nw.Country),
+		Asn: optInt64(nw.ASN), AsnOrg: optStr(nw.ASOrg), Country: optStr(nw.Country),
 	}); err != nil {
 		return err
 	}
@@ -383,6 +441,28 @@ func (g *ingester) service(ctx context.Context, hostID uuid.UUID, name string, p
 	}
 	// The trigger checks scope and program state itself.
 	return g.triggerRender(ctx, svc.ID)
+}
+
+// recheck brings the host's next full forward while a service of a verified
+// host is failing, until its death is confirmed.
+func (g *ingester) recheck(ctx context.Context, hostID, serviceID uuid.UUID, outcome string) error {
+	if outcome != Fail || !g.in.verify() {
+		return nil
+	}
+	cur, err := g.w.Q.GetAssetCurrent(ctx, serviceID)
+	if err != nil || cur.Lifecycle != lifecycle.Flapping {
+		return err
+	}
+	layers, err := g.w.Q.GetLayers(ctx, serviceID)
+	if err != nil {
+		return err
+	}
+	for _, l := range layers {
+		if l.Layer == "http" {
+			return g.w.Recheck(ctx, hostID, int(l.InformativeFailures))
+		}
+	}
+	return nil
 }
 
 func (g *ingester) settle(ctx context.Context, id uuid.UUID, kind string, outcomes map[string]string, isNew bool) (before, after string, err error) {
@@ -479,15 +559,15 @@ func (g *ingester) recordChange(ctx context.Context, id uuid.UUID, layer string,
 			return nil
 		}
 		for _, p := range cur.OpenPorts {
-			if !slices.Contains(old.OpenPorts, p) {
+			if !slices.Contains(old.OpenPorts, p) && !slices.Contains(old.UnseenPorts, p) {
 				g.sum.Changes++
 				if err := g.w.Change(ctx, id, "port_opened", layer, nil, map[string]any{"port": p}); err != nil {
 					return err
 				}
 			}
 		}
-		for _, p := range old.OpenPorts {
-			if !slices.Contains(cur.OpenPorts, p) {
+		for _, p := range append(old.OpenPorts, old.UnseenPorts...) {
+			if !slices.Contains(cur.OpenPorts, p) && !slices.Contains(cur.UnseenPorts, p) {
 				g.sum.Changes++
 				if err := g.w.Change(ctx, id, "port_closed", layer, map[string]any{"port": p}, nil); err != nil {
 					return err
@@ -510,6 +590,14 @@ func optInt32(v int) *int32 {
 		return nil
 	}
 	n := int32(v) //nolint:gosec // an HTTP status code
+	return &n
+}
+
+func optInt64(v int) *int64 {
+	if v == 0 {
+		return nil
+	}
+	n := int64(v)
 	return &n
 }
 

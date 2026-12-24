@@ -31,8 +31,7 @@ flowchart LR
 layers, applies, writes the state and its change, then the dates.
 
 `main.go` builds the cadences from `DefaultCadences` and overrides `Resolve`, `Full` and `Dormant` only. The
-curves, `Promote`, `FullFloor`, `GiveUp`, `Jitter` and the thresholds are constants, whatever the comment
-on `Cadences` says.
+curves, `Promote`, `FullFloor`, `GiveUp`, `Jitter` and the thresholds are constants.
 
 ## Counters
 
@@ -76,17 +75,19 @@ The dates on `asset_current` are the queue. No table says "to do".
 
 | Rule | Where |
 |---|---|
-| only an in-scope `fqdn` gets dates. `Settle` clears them otherwise | `Settle`, `SyncSchedule` |
+| only an in-scope `fqdn` gets dates. `Settle` clears them otherwise, and `Ingest` reads the program's state when the report arrives | `Settle`, `SyncSchedule` |
 | **the stage that ran always moves its own date past now**, or the host is due again on the next tick, forever | `Schedule`, `Retry` |
 | a `full` contains a `resolve`: a host due for both is only taken by the `full` | `DueResolve` |
 | a failing host's `full` never comes back sooner than `FullFloor`: with the oldest date, it would starve the rest | `Schedule`, `Retry` |
 | the tier returns to 0 on any state change, and grows on every flapping pass, whichever stage ran | `Settle` |
+| a service failing on `http` brings its host's `full` forward along the flapping curve, and never pushes it back: it has no date of its own | `Recheck`, called by `recheck` in `internal/ingest` |
 | a candidate promoted by a `resolve` gets its `full` at a random point of `Promote`. One promoted by a `full` does not need another | `Schedule` |
 | a recon writes dates only on a host it created or moved | `Settle` |
 | a rule or program change clears and fills dates in its own transaction | `SyncSchedule` |
 
 A target missing from the report is settled with no outcome, like one listed but not reached. A run that
-fails or times out moves nothing: its hosts are taken again on the next tick, every 5 seconds.
+fails or times out moves nothing: its hosts stay due, and the program waits before its next run
+([Runs](runs.md#the-queue)).
 
 Selection is `enqueueVerification` in `internal/runs/scheduler.go`. A partial unique index allows one queued
 or running verification, so the insert is attempted on every pass and usually does nothing. Hosts in the CT
@@ -97,15 +98,13 @@ not check for `archived`: declaring an archived host again probes it once, and i
 
 ## Pitfalls
 
-- **`Verdict` asks for an `ok` only to leave `candidate` or `archived`.** From any other state, no failing
-  layer means `active`. A service made `inactive` by `followHost` has clean counters, so a single `error`,
-  from a failed render for instance, makes it `active` on a dead host. The host's next weekly pass puts it back, and
-  nothing does once the host is archived.
+- **`Verdict` asks for an `ok` to leave `candidate`, `inactive` or `archived`.** From any other state, no
+  failing layer means `active`. `inactive` is in the list because `followHost` leaves clean counters: a single
+  `error`, from a failed render for instance, would read as healthy.
+- **An open port without HTTP is an `error`, so it never revives its service.** Ingestion moves an `inactive` or
+  `archived` one back to `candidate` itself, or an open database would stay hidden behind a dead state.
 - **`flapping` has no exit without an `ok` or a death.** An `error` does not clear an informative failure,
   so a host that refused once and is filtered since keeps its daily `full`, and never turns `unobservable`.
-- **A failing `http` layer never speeds up its host.** Only services have that layer, only hosts have dates,
-  so the `http` case of `Schedule` is not reached in production. A dead origin is confirmed over three
-  nominal `full`.
 - **Declared URLs have no `http` layer**, although `Observers` lists it. They never leave `active`, even
   when their service is archived. IP assets have no layer at all, and keep their first state.
 - **`GiveUp` counts from `first_seen`** and is read at the end of the curve only, so a new candidate leaves
@@ -122,7 +121,6 @@ not check for `archived`: declaring an archived host again probes it once, and i
 |---|---|
 | transitions, the 24 hour floor, observers, a recon counting nothing | `lifecycle_test.go` |
 | curves, promotion, jitter, no date left in the past | `schedule_test.go` |
-| death by ports and by `nxdomain`, services following, unreached hosts, unswept ports, wildcard answers | `internal/runs/verification_integration_test.go` |
+| death by ports and by `nxdomain`, services following, unreached hosts, unswept ports, wildcard answers, a dead origin, a report after a pause, archiving with its change | `internal/runs/verification_integration_test.go` |
 
-No test covers `archiveStale`, dead-origin signatures, `Retry` alone, or what a render does to an `inactive`
-service.
+No test covers `Retry` alone.

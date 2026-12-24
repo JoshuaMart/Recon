@@ -17,6 +17,26 @@ WHERE id = (
 )
 RETURNING *;
 
+-- A verification or candidate run queued for a program paused since is never
+-- claimed, and one of each kind may wait over all programs: it would block the
+-- others. Its hosts lost their dates, and get new ones with the program.
+-- name: DropStrandedRuns :execrows
+UPDATE run r SET state = 'failed', finished_at = sqlc.arg(now)::timestamptz, error = 'the program is ' || p.state
+FROM program p
+WHERE p.id = r.program_id AND p.state <> 'active' AND r.state = 'queued' AND r.kind IN ('verification', 'candidate');
+
+-- The programs whose last runs of this kind failed, and that wait before the
+-- next one: a minute, doubled at each failure in a row, half an hour at most.
+-- Their hosts are still due, so without this the same run is queued at once.
+-- name: WaitingPrograms :many
+SELECT r.program_id FROM run r
+WHERE r.kind = $1 AND r.state IN ('failed', 'timed_out') AND r.started_at IS NOT NULL
+  AND r.queued_at > sqlc.arg(now)::timestamptz - interval '1 day'
+  AND NOT EXISTS (SELECT 1 FROM run s WHERE s.program_id = r.program_id AND s.kind = r.kind
+                  AND s.state = 'succeeded' AND s.queued_at > r.queued_at)
+GROUP BY r.program_id
+HAVING max(r.finished_at) + LEAST(interval '1 minute' * power(2, LEAST(count(*) - 1, 10)), interval '30 minutes') > sqlc.arg(now)::timestamptz;
+
 -- name: CountRunning :one
 SELECT count(*)::int FROM run WHERE state = 'running' AND runner = $1;
 

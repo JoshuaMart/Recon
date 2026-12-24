@@ -64,7 +64,7 @@ export default {
         continue
       }
       row.files++
-      if (file.endsWith('_test.go') || file.includes('/storetest/')) row.test += lines
+      if (/_test\.go$|\.test\.ts$/.test(file) || file.includes('/storetest/')) row.test += lines
       else row.code += lines
     }
     const sum = (k: 'files' | 'code' | 'test') => rows.reduce((n, r) => n + r[k], 0)

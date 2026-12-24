@@ -150,5 +150,14 @@ func (s *server) getRun(w http.ResponseWriter, r *http.Request) {
 		s.internal(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, viewRun(row))
+	v := viewRun(row)
+	if row.WildcardID != nil {
+		wc, err := s.Store.Q.GetWildcard(r.Context(), *row.WildcardID)
+		if err != nil {
+			s.internal(w, r, err)
+			return
+		}
+		v.Apex = &wc.Apex
+	}
+	writeJSON(w, http.StatusOK, v)
 }

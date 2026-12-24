@@ -71,6 +71,10 @@ export function splitTech(t: string): { name: string; version: string } {
 	return i > 0 ? { name: t.slice(0, i), version: t.slice(i + 1) } : { name: t, version: '' };
 }
 
+/** A run's kind, as the screens name it. */
+export const runKind = (kind: string) =>
+	kind === 'recon' ? 'Recon' : kind === 'candidate' ? 'CT candidates' : 'Verification';
+
 export const label = (s: string) => s.replace(/_/g, ' ');
 
 /** An asset key as shown: a TCP service without its protocol suffix. */

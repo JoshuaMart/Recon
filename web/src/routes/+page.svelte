@@ -4,7 +4,7 @@
 	import { onMount } from 'svelte';
 	import { api, ApiError, qs } from '#lib/api.ts';
 	import { ago, count, displayKey, label, splitTech } from '#lib/format.ts';
-	import { quote, terms, toggle, without } from '#lib/query.ts';
+	import { correct, isTerm, quote, terms, toggle, without } from '#lib/query.ts';
 	import type { FacetValue, Page, Program, Row, SavedSearch } from '#lib/types.ts';
 	import Shot from '#lib/components/Shot.svelte';
 	import Status from '#lib/components/Status.svelte';
@@ -148,11 +148,11 @@
 			.map((p) => ({ value: p.name, label: p.name, hint: counts.has(p.name) ? count(counts.get(p.name)!) : undefined }))
 			.sort((a, b) => (counts.get(b.value) ?? -1) - (counts.get(a.value) ?? -1) || a.label.localeCompare(b.label));
 	});
-	const pickedPrograms = $derived(chips.filter((t) => t.startsWith('program:')));
+	const pickedPrograms = $derived(chips.filter((t) => t.startsWith('program:') && isTerm(t)));
 	const active = $derived(new Set(chips));
 	const exportURL = (format: string) => '/api/search/export' + qs({ q, view, format });
 	const savedMatch = $derived(saved.find((s) => s.query === q && s.view === view));
-	const errSuggest = $derived(error?.body.suggest && error.body.field ? q.replaceAll(error.body.field + ':', error.body.suggest + ':') : '');
+	const errSuggest = $derived(error?.body.suggest && error.body.field ? correct(q, error.body.field, error.body.suggest) : '');
 
 	const key = (r: Row) => displayKey(r.kind, r.key);
 </script>

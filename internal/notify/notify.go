@@ -99,9 +99,9 @@ func Compose(n sqlcgen.Notification) Message {
 		m.Title = fmt.Sprintf("saved search %q: %d new match%s", n.Title, n.Total, plural(int(n.Total), "es"))
 	case KindCTLive:
 		if n.Total == 1 {
-			m.Title = n.Title + ": a name from a certificate now serves HTTP"
+			m.Title = n.Title + ": a service is live on a name from a certificate"
 		} else {
-			m.Title = fmt.Sprintf("%s: %d names from certificates now serve HTTP", n.Title, n.Total)
+			m.Title = fmt.Sprintf("%s: %d services are live on names from certificates", n.Title, n.Total)
 		}
 	}
 	if n.Link != nil {

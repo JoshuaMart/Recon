@@ -93,9 +93,10 @@ RECON_COMPOSE=deploy/compose/compose.prod.yaml deploy/compose/verify-isolation.s
 
 ## Backups
 
-The database is dumped every day at `BACKUP_HOUR` (3, in UTC, without a leading zero) and kept
+The database is dumped every day at `BACKUP_HOUR` (3, in UTC) and kept
 `BACKUP_RETENTION_DAYS` (14). Screenshots are not in it: they stay in their own volume, and the next renders
-take new ones.
+take new ones. A dump that fails is said in the log of the `backup` service, tried again
+every minute until the hour ends, and never replaces a good one.
 
 | To | Local | Production |
 |---|---|---|

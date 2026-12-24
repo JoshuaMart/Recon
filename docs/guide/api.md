@@ -106,7 +106,7 @@ done
 | `GET /api/programs/{id}` | | the program, its `rules` open and closed, `wildcards`, `untracked` scopes |
 | `PATCH /api/programs/{id}` | `name`, `state`, `auto_scan` | the program |
 | `POST /api/programs/{id}/rules` | `kind`, `matcher`, `pattern`, `note` | `201`, the rule, and in `inventory` what it moved |
-| `PATCH /api/programs/{id}/rules/{rule}` | `close: true`, or the fields to change | the rule. An edit closes it and opens another, with a new `id` |
+| `PATCH /api/programs/{id}/rules/{rule}` | `close: true`, or the fields to change | the rule. An edit closes it and opens another, with a new `id`, unless only its `note` changes |
 | `POST /api/programs/{id}/assets` | `entries`: 1 to 1000 hosts or URLs | `entries`, each with its scope, whether it is new, or its `error` |
 | `POST /api/sync` | | what the pass created, archived, opened and closed |
 

@@ -64,8 +64,9 @@ sets are sorted, chains (`cname`, `redirects`) keep their order, URLs lose their
 
 - **Adding or renaming a field in a payload makes the next observation of every asset differ**: one
   `http_changed` or `dns_changed` each. Use `omitempty`, and expect the wave for what is present.
-- `tcp` changes only compare open ports, whatever the outcome: a sweep that timed out writes `port_closed`,
-  then `port_opened` when it answers again. A shift between refused and filtered counts writes a row and moves
+- `tcp` changes only compare open ports. A port known to be open that a sweep cannot speak for (the outcome is
+  `error`, or the port was not swept) is carried in `unseen_ports` (`carryPorts`), so losing it and finding it
+  again are not changes. On a host that answered, a port that is missing is closed. A shift between refused and filtered counts writes a row and moves
   `last_changed`, with no change.
 - Values that rotate on the target's side (addresses in DNS, a title with a date) defeat the deduplication.
 
@@ -76,8 +77,10 @@ sets are sorted, chains (`cname`, `redirects`) keep their order, URLs lose their
 - `SetHTTPCurrent` runs only when HTTP answered. A service whose port closed keeps its last status and title:
   read `lifecycle` to know whether it is still there. A service that never spoke HTTP has no address, ASN or
   CDN.
-- `SetDNSCurrent` rewrites addresses, ASN and `cdn` on every observed pass. `cdn` comes from the port sweep, so
-  a `resolve` pass sets it back to `NULL` until the next `full`.
+- `SetDNSCurrent` rewrites addresses and ASN on every observed pass, and `cdn` only when a sweep ran: a
+  `resolve` pass knows nothing of it.
+- `last_seen` moves on an `ok` of the `dns` layer, from any run: `Sighting` on an upsert, `SeeAsset` in a
+  verification. A name that is gone was not seen.
 - When a host becomes `inactive`, `followHost` takes its services with it. Its URLs are not followed.
 - No observation is written on a declared URL's `http` layer. Only its renders are.
 
@@ -89,7 +92,8 @@ end of the run, the wildcard's date, the notification. An error on one host drop
 - `LockRunningRun` takes the run row `NOWAIT`. A second copy of the report, or a run already timed out, is
   answered with `ErrRunClosed` before any work.
 - One `now` serves the whole report, so its changes share their timestamp: order by `at`, then `id`.
-- There is no lock on the program. A rule written meanwhile is not seen ([Scope](scope.md)).
+- There is no lock on the program. `Ingest` reads the rules again at its end, and classifies the program again
+  when they moved ([Scope](scope.md)).
 - Rows are locked in report order. Two reports of one program that share addresses, or a report and a sync, can
   deadlock. PostgreSQL then aborts one of them, and nothing retries it.
 
@@ -120,9 +124,9 @@ sorted order, so the choice is stable.
 | Guarded by | Invariant |
 |---|---|
 | `internal/runs/runs_integration_test.go` | an identical or noisy report writes nothing, changes, degraded runs, the perimeter of a recon |
-| `internal/runs/verification_integration_test.go` | targets only, unreached hosts move on, unswept ports are not refused, wildcards do not promote |
+| `internal/runs/verification_integration_test.go` | targets only, unreached hosts move on, unswept ports are not refused, unseen ports are not closed, a resolve keeps the CDN, sightings, wildcards do not promote |
 | `internal/runs/jobs_integration_test.go` | a second copy is turned away |
 | `canon_test.go`, `geoip_test.go` | canonical forms; lookups, skipped when the files are absent |
 
-`internal/ingest` has no unit test of its own: its tests need Docker. Not tested: dead origin pages, too many
-ports, the `cdn` projection, two reports at once.
+`internal/ingest` has no unit test of its own: its tests need Docker. Not tested: too many
+ports, two reports at once.

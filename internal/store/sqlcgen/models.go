@@ -71,7 +71,7 @@ type AssetCurrent struct {
 	HasLlmsTxt     *bool        `json:"has_llms_txt"`
 	Waf            *string      `json:"waf"`
 	Headers        []byte       `json:"headers"`
-	Asn            *int32       `json:"asn"`
+	Asn            *int64       `json:"asn"`
 	AsnOrg         *string      `json:"asn_org"`
 	Country        *string      `json:"country"`
 	CtLane         bool         `json:"ct_lane"`

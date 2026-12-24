@@ -96,8 +96,10 @@ stateDiagram-v2
 
 - A failing name is checked again with `resolve`, closed ports with `full`, at least 1 hour apart. Either
   way a host is `inactive` about 31 hours after its first failure.
-- A service whose host still answers is only seen by the normal `full`: three failures take about 6 days.
-- When a host becomes `inactive`, its services do too.
+- A service that fails while its host answers brings the next `full` of the host closer, on the same delays. It
+  is `inactive` after a little more than a day.
+- When a host becomes `inactive`, its services do too. When it comes back, each waits for its own answer, and an
+  open port that speaks no HTTP makes its service a `candidate` again.
 - A service is `unobservable` only when the port probe and the [browser](rendering.md) both get nothing,
   three times each.
 - A host the run did not reach is not judged. It is tried again after 15 minutes (`resolve`) or 1 hour

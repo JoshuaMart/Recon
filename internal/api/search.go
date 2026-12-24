@@ -64,12 +64,21 @@ func (s *server) searchFields(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"fields": f, "has": has})
 }
 
+// cell keeps a spreadsheet from running a value as a formula: titles and
+// technologies are written by the targets.
+func cell(v string) string {
+	if v != "" && strings.ContainsRune("=+-@\t\r", rune(v[0])) {
+		return "'" + v
+	}
+	return v
+}
+
 func (s *server) searchExport(w http.ResponseWriter, r *http.Request) {
 	req := s.searchRequest(r)
 	format := r.URL.Query().Get("format")
 	// The query is compiled before anything is written, so an unknown field is
 	// still a 400 and never an empty 200 that reads as an empty inventory.
-	if err := search.Validate(req); err != nil {
+	if err := search.Validate(r.Context(), s.Store.Pool, req); err != nil {
 		s.searchError(w, r, err)
 		return
 	}
@@ -90,8 +99,8 @@ func (s *server) searchExport(w http.ResponseWriter, r *http.Request) {
 				status = strconv.Itoa(int(*row.StatusCode))
 			}
 			return cw.Write([]string{
-				row.Kind, row.Key, row.URL(), row.Program, row.Lifecycle, status,
-				deref(row.Title), strings.Join(row.Technologies, " "), row.FirstSeen.Format("2006-01-02T15:04:05Z07:00"),
+				row.Kind, cell(row.Key), cell(row.URL()), cell(row.Program), row.Lifecycle, status,
+				cell(deref(row.Title)), cell(strings.Join(row.Technologies, " ")), row.FirstSeen.Format("2006-01-02T15:04:05Z07:00"),
 			})
 		}
 		flush = cw.Flush

@@ -107,11 +107,12 @@ Build a term with `quote`, never by hand: a tag or a name with a space becomes t
 - **"Scan the N oldest" does not call `POST /api/wildcards/recon`.** It queues the rows shown one by one, so
   that what the filters hide is never scanned.
 - **Opening an asset writes**: it marks it as seen, then refreshes the unseen count.
-- The header reads health every 30 seconds, and names only the sync and the Fingerprinter. The rest of what
+- The header reads health every 30 seconds, and names only the database, the sync and the Fingerprinter. The rest of what
   fails is in the activity panel.
 
 ## Tests
 
-`web/` has none: `make ui-check` checks types, and CI builds it. `internal/ui/ui_test.go` guards the fallback,
+`make ui-check` checks types and runs `src/lib/query.test.ts` with `node --test`, so with no dependency: how a
+query is cut, edited and corrected, and that `quote` prints like the Go one. The screens have no test. `internal/ui/ui_test.go` guards the fallback,
 the cache headers, the missing chunk, the hash of the boot script and the missing build, on a made up page
-and not on the real build. That `quote` prints like the Go one has no test.
+and not on the real build.

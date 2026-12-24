@@ -33,8 +33,8 @@ writes the cause.
 | `broken`, `recovered` | the component | none |
 
 - A window is trailing: the first event sets the due date, the next ones are appended and never move it.
-- The open notification of a group is any one **not sent and due later**. One waiting for a retry is due
-  later too, so an event can join it.
+- The open notification of a group is one **never tried and due later**. One waiting for a retry is closed:
+  a channel may already have it, and would miss what joins it.
 - Items are capped at `MaxItems` in SQL, `total` counts everything. Give `Count` when `Items` is already cut.
 - `title` is the bare name for a saved search and for `ct_live`. `Compose` writes the sentence at sending
   time, from the total. The settings page writes its own, from the same row.
@@ -53,7 +53,8 @@ flowchart TD
 ```
 
 - **Each search is one transaction**: matches, message and `evaluated_at` commit together. One that fails is
-  logged and does not stop the others.
+  logged and does not stop the others. The search is read again under its lock, since it may have been
+  edited after the list was read.
 - **The first pass is silent.** `evaluated_at` is NULL until it has run. `UpdateSavedSearch` sets it back to
   NULL when the alert is turned on, or when an alerting search changes its query or view. Any other way of
   changing what a search selects must do the same, or its whole inventory notifies.
@@ -80,8 +81,8 @@ flowchart TD
 
 `main.go` builds the list from the configuration, so an unconfigured component is never checked. The
 Fingerprinter's check reads the dispatcher's own state, not the service. The scope sync's reads the last
-error against the last success, a refused suspicious pass included. The activity route lists every row still
-failing, whether or not its component is still checked.
+error against the last success, a refused suspicious pass included. Each pass deletes the rows of components
+no check names, so one that left the configuration does not stay a problem.
 
 A new check is a `Check`: a stable component name, since it is the key of its row, and a probe that bounds
 its own time. Checks run one after the other.
@@ -101,16 +102,18 @@ its own time. Checks run one after the other.
 `secret`, which keeps them out of the settings route and of the logged configuration.
 
 **The text is hostile.** Titles come from the targets. `Discord` puts them in a code block, replaces the
-fences inside, and disables mentions. The link stays out of the block, as it is Recon's own. A new channel
+fences inside, and disables mentions. The link stays out of the block, as it is Recon's own. One that leaves no room for the
+text is left out: Discord takes 2000 characters, and a saved search's link holds its whole query. A new channel
 needs the same care with its own markup.
 
 ## Tests
 
 - `notify_integration_test.go`: joining and leaving a window, the cap, entering, leaving and coming back,
   the silent first pass, the search past the cap, one announcement and one recovery, retries per channel,
+  a message being retried left closed, an alert edited during a pass, a component no longer checked,
   the token kept out of errors.
 - `internal/runs`: the message of a recon that ends, fails or is interrupted, and of a certificate name
   going live.
-- No test: an alert restarted by an edit or by being turned off and on, `Loop` and its settling delay, the
-  sync, disk and HTTP checks, giving up after the last attempt, the generic webhook and its header,
-  Discord's length limit, an event joining a notification that waits for a retry.
+- `channels_test.go`: Discord's length limit.
+- No test: an alert turned off and on, `Loop` and its settling delay, the
+  sync, disk and HTTP checks, giving up after the last attempt, the generic webhook and its header.

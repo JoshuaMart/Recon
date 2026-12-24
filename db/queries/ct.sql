@@ -32,6 +32,7 @@ WHERE asset_id = $1 AND kind = 'fqdn' AND scope_status = 'in_scope';
 -- name: NextDueCTProgram :one
 SELECT ac.program_id FROM asset_current ac JOIN program p ON p.id = ac.program_id
 WHERE ac.ct_lane AND p.state = 'active' AND ac.kind = 'fqdn'
+  AND NOT COALESCE(ac.program_id = ANY(sqlc.arg(waiting)::uuid[]), false) -- NULL when nothing waits
   AND (ac.next_full_at <= sqlc.arg(now)::timestamptz OR ac.next_resolve_at <= sqlc.arg(now)::timestamptz)
 ORDER BY LEAST(COALESCE(ac.next_full_at, 'infinity'), COALESCE(ac.next_resolve_at, 'infinity')), ac.asset_id
 LIMIT 1;
@@ -67,12 +68,12 @@ WHERE s.program_id = $1 AND s.kind = 'service' AND s.http_state = 'responding'
   AND h.ct_lane AND h.key = ANY(sqlc.arg(hosts)::text[])
 ORDER BY s.key;
 
--- After a candidate run: a host leaves the lane once measured by a full, or
--- archived.
+-- After a candidate run: a host leaves the lane once measured by its full, or
+-- archived. One the full did not reach was not checked at now, and stays.
 -- name: LeaveCTLane :execrows
 UPDATE asset_current SET ct_lane = false
 WHERE program_id = $1 AND ct_lane AND key = ANY(sqlc.arg(hosts)::text[])
-  AND (lifecycle = 'archived' OR (sqlc.arg(after_full)::bool AND lifecycle <> 'candidate'));
+  AND (lifecycle = 'archived' OR (sqlc.arg(after_full)::bool AND lifecycle <> 'candidate' AND last_checked_at = sqlc.arg(now)::timestamptz));
 
 -- name: StartCTSession :one
 INSERT INTO ct_session (connected_at) VALUES (sqlc.arg(now)::timestamptz) RETURNING id;

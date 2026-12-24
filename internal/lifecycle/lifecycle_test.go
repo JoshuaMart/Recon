@@ -109,6 +109,21 @@ func TestArchivedRevivesOnSuccessOnly(t *testing.T) {
 	}
 }
 
+// A service that died with its host has clean counters: an inconclusive result,
+// a failed render say, must not bring it back.
+func TestInactiveRevivesOnSuccessOnly(t *testing.T) {
+	clean := map[string]Layer{"http": {}, "fingerprint": {NonInformative: 1}}
+	if s := Verdict("service", Inactive, clean, false, t0); s != Inactive {
+		t.Errorf("one error made it %s", s)
+	}
+	if s := Verdict("service", Inactive, map[string]Layer{"http": {Informative: 1, FirstFailure: &t0}}, false, t0); s != Inactive {
+		t.Errorf("one failure made it %s", s)
+	}
+	if s := Verdict("service", Inactive, clean, true, t0); s != Active {
+		t.Errorf("an answer made it %s", s)
+	}
+}
+
 func TestReconNeverCountsTowardDeath(t *testing.T) {
 	l := Layer{}
 	for range 5 {

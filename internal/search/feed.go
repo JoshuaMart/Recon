@@ -92,6 +92,9 @@ func Feed(ctx context.Context, db Querier, req FeedRequest) (FeedPage, error) {
 	if err != nil {
 		return FeedPage{}, err
 	}
+	if err := checkRegexes(ctx, db, n); err != nil {
+		return FeedPage{}, err
+	}
 	page := FeedPage{Changes: []FeedRow{}}
 	if n != nil {
 		page.Query = n.String()
@@ -150,8 +153,11 @@ func UnseenCount(ctx context.Context, db Querier) (int, error) {
 // opening each would, and returns how many assets that was.
 func MarkSeen(ctx context.Context, db Querier, req FeedRequest) (int, error) {
 	req.Unseen = true
-	_, c, err := feedWhere(req)
+	n, c, err := feedWhere(req)
 	if err != nil {
+		return 0, err
+	}
+	if err := checkRegexes(ctx, db, n); err != nil {
 		return 0, err
 	}
 	args := append(c.Args, req.Now)

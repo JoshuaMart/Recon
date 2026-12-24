@@ -7,6 +7,7 @@
 
 	interface Health {
 		status: string;
+		database?: string;
 		sync?: string;
 		render?: string;
 		render_queue?: Record<string, number>;
@@ -52,6 +53,8 @@
 	const summary = $derived.by(() => {
 		if (!health) return '';
 		if (health.status === 'unreachable') return 'Recon unreachable';
+		// Without its database, Recon knows nothing of the rest.
+		if (health.database === 'unreachable') return 'Database unreachable';
 		const down = [];
 		if (health.sync === 'failing') down.push('sync failing');
 		if (health.render === 'unreachable') down.push('Fingerprinter unreachable');

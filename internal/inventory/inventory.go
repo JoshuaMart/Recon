@@ -98,7 +98,7 @@ func (w *Writer) Upsert(ctx context.Context, a Asset) (Written, error) {
 		return Written{ID: row.ID, New: true, Scope: status}, nil
 	}
 	if a.Sighting || row.OldScopeStatus != status {
-		if err := w.Q.TouchAssetCurrent(ctx, sqlcgen.TouchAssetCurrentParams{AssetID: row.ID, ScopeStatus: status, Now: w.Now}); err != nil {
+		if err := w.Q.TouchAssetCurrent(ctx, sqlcgen.TouchAssetCurrentParams{AssetID: row.ID, ScopeStatus: status, Sighting: a.Sighting, Now: w.Now}); err != nil {
 			return Written{}, err
 		}
 	}

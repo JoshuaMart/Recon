@@ -114,13 +114,20 @@ func (s *server) getAsset(w http.ResponseWriter, r *http.Request) {
 			"discovery_source": a.DiscoverySource, "lineage": raw(a.DiscoveryPath), "scope": a.ScopeStatus,
 			"first_seen": a.FirstSeen, "last_seen": a.LastSeen,
 		},
-		"current":      cur,
+		"current":      currentView{cur, raw(cur.Headers)},
 		"technologies": techs,
 		"layers":       layers,
 		"pivots":       pivots,
 		"children":     children,
 		"triage":       tr,
 	})
+}
+
+// currentView is the current state with its headers as JSON: a []byte would
+// come out in base64.
+type currentView struct {
+	sqlcgen.AssetCurrent
+	Headers json.RawMessage `json:"headers"`
 }
 
 func (s *server) pivots(r *http.Request, cur sqlcgen.AssetCurrent) ([]pivot, error) {

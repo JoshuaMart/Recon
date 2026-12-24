@@ -25,6 +25,9 @@ const (
 	// faultPause is how long the dispatcher waits after the renderer failed
 	// in a way that is not about the target.
 	faultPause = 30 * time.Second
+	// maxFaults such failures in a row on one asset make it the culprit: it is
+	// put off, and the others go on.
+	maxFaults = 3
 	// pageSize and maxPages bound how far a pass looks down the queue.
 	pageSize = 200
 	maxPages = 10
@@ -60,7 +63,9 @@ type Dispatcher struct {
 	inflight  map[uuid.UUID]bool
 	// released holds the assets whose render ended since this pass read the
 	// queue: the read is stale for them, it may still call them due.
-	released   map[uuid.UUID]bool
+	released map[uuid.UUID]bool
+	// faults counts, per asset, the renders in a row the renderer failed on.
+	faults     map[uuid.UUID]int
 	hosts      map[string]int
 	domains    map[string]int
 	healthy    bool
@@ -88,7 +93,7 @@ func (d *Dispatcher) init() {
 	defer d.mu.Unlock()
 	if d.inflight == nil {
 		d.inflight, d.hosts, d.domains = map[uuid.UUID]bool{}, map[string]int{}, map[string]int{}
-		d.released = map[uuid.UUID]bool{}
+		d.released, d.faults = map[uuid.UUID]bool{}, map[uuid.UUID]int{}
 		d.limit = d.Max
 	}
 }
@@ -245,14 +250,33 @@ func (d *Dispatcher) render(ctx context.Context, t Target) {
 		}
 		return
 	case err != nil:
-		if ctx.Err() == nil {
-			d.Log.WarnContext(ctx, "render failed, pausing", "url", t.URL(), "err", err)
-			d.mu.Lock()
+		if ctx.Err() != nil {
+			return
+		}
+		d.mu.Lock()
+		d.faults[t.AssetID]++
+		stuck := d.faults[t.AssetID] >= maxFaults
+		if stuck {
+			delete(d.faults, t.AssetID)
+		} else {
 			d.paused = d.Writer.now().Add(faultPause)
-			d.mu.Unlock()
+		}
+		d.mu.Unlock()
+		if !stuck {
+			d.Log.WarnContext(ctx, "render failed, pausing", "url", t.URL(), "err", err)
+			return
+		}
+		// Always the same page: it is what the renderer fails on, and first in
+		// line it would pause every other render, forever.
+		d.Log.WarnContext(ctx, "render failed again, put off", "url", t.URL(), "err", err)
+		if err := d.Writer.Postpone(context.WithoutCancel(ctx), t); err != nil {
+			d.Log.ErrorContext(ctx, "render: putting off", "asset", t.AssetID, "err", err)
 		}
 		return
 	}
+	d.mu.Lock()
+	delete(d.faults, t.AssetID)
+	d.mu.Unlock()
 	out, err := d.Writer.Result(context.WithoutCancel(ctx), t, res)
 	if err != nil {
 		d.Log.ErrorContext(ctx, "render: writing the result", "asset", t.AssetID, "err", err)

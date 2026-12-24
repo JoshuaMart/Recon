@@ -331,19 +331,25 @@ func (q *Queries) LastCTSession(ctx context.Context) (CtSession, error) {
 const leaveCTLane = `-- name: LeaveCTLane :execrows
 UPDATE asset_current SET ct_lane = false
 WHERE program_id = $1 AND ct_lane AND key = ANY($2::text[])
-  AND (lifecycle = 'archived' OR ($3::bool AND lifecycle <> 'candidate'))
+  AND (lifecycle = 'archived' OR ($3::bool AND lifecycle <> 'candidate' AND last_checked_at = $4::timestamptz))
 `
 
 type LeaveCTLaneParams struct {
 	ProgramID uuid.UUID `json:"program_id"`
 	Hosts     []string  `json:"hosts"`
 	AfterFull bool      `json:"after_full"`
+	Now       time.Time `json:"now"`
 }
 
-// After a candidate run: a host leaves the lane once measured by a full, or
-// archived.
+// After a candidate run: a host leaves the lane once measured by its full, or
+// archived. One the full did not reach was not checked at now, and stays.
 func (q *Queries) LeaveCTLane(ctx context.Context, arg LeaveCTLaneParams) (int64, error) {
-	result, err := q.db.Exec(ctx, leaveCTLane, arg.ProgramID, arg.Hosts, arg.AfterFull)
+	result, err := q.db.Exec(ctx, leaveCTLane,
+		arg.ProgramID,
+		arg.Hosts,
+		arg.AfterFull,
+		arg.Now,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -353,13 +359,19 @@ func (q *Queries) LeaveCTLane(ctx context.Context, arg LeaveCTLaneParams) (int64
 const nextDueCTProgram = `-- name: NextDueCTProgram :one
 SELECT ac.program_id FROM asset_current ac JOIN program p ON p.id = ac.program_id
 WHERE ac.ct_lane AND p.state = 'active' AND ac.kind = 'fqdn'
-  AND (ac.next_full_at <= $1::timestamptz OR ac.next_resolve_at <= $1::timestamptz)
+  AND NOT COALESCE(ac.program_id = ANY($1::uuid[]), false) -- NULL when nothing waits
+  AND (ac.next_full_at <= $2::timestamptz OR ac.next_resolve_at <= $2::timestamptz)
 ORDER BY LEAST(COALESCE(ac.next_full_at, 'infinity'), COALESCE(ac.next_resolve_at, 'infinity')), ac.asset_id
 LIMIT 1
 `
 
-func (q *Queries) NextDueCTProgram(ctx context.Context, now time.Time) (uuid.UUID, error) {
-	row := q.db.QueryRow(ctx, nextDueCTProgram, now)
+type NextDueCTProgramParams struct {
+	Waiting []uuid.UUID `json:"waiting"`
+	Now     time.Time   `json:"now"`
+}
+
+func (q *Queries) NextDueCTProgram(ctx context.Context, arg NextDueCTProgramParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, nextDueCTProgram, arg.Waiting, arg.Now)
 	var program_id uuid.UUID
 	err := row.Scan(&program_id)
 	return program_id, err

@@ -237,44 +237,53 @@ func (s *server) patchProgram(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &body) {
 		return
 	}
-	p, ok := s.loadProgram(w, r, s.Store.Q)
+	id, ok := pathID(w, r, "id")
 	if !ok {
 		return
 	}
-	params := sqlcgen.UpdateProgramParams{
-		ID: p.ID, Name: p.Name, State: p.State, ArchivedBy: p.ArchivedBy, AutoScan: p.AutoScan, Now: s.now(),
-	}
-	if body.Name != nil {
-		if p.Origin != "manual" {
-			writeError(w, http.StatusConflict, "owned_by_sync", "a synced program takes its name from ScopesExtractor")
-			return
-		}
-		if params.Name = strings.TrimSpace(*body.Name); params.Name == "" {
-			writeError(w, http.StatusBadRequest, "bad_field", "name cannot be empty")
-			return
-		}
-	}
-	if body.State != nil && *body.State != p.State {
-		switch *body.State {
-		case "active", "paused":
-			params.State, params.ArchivedBy = *body.State, nil
-		case "archived":
-			user := "user"
-			params.State, params.ArchivedBy = "archived", &user
-		default:
-			writeError(w, http.StatusBadRequest, "bad_field", "state is active, paused or archived")
-			return
-		}
-	}
-	if body.AutoScan != nil {
-		var v *string
-		if err := json.Unmarshal(body.AutoScan, &v); err != nil || !validAutoScan(v) {
-			writeError(w, http.StatusBadRequest, "bad_field", "auto_scan is off, on_new or null")
-			return
-		}
-		params.AutoScan = v
-	}
 	s.inTx(w, r, func(q *sqlcgen.Queries) (int, any, error) {
+		refuse := func(code int, kind, detail string) (int, any, error) {
+			writeError(w, code, kind, detail)
+			return 0, nil, errHandled
+		}
+		// Every field is written back, so the row is locked from its read: an
+		// edit or a sync in between would be undone.
+		p, err := q.LockProgram(r.Context(), id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return refuse(http.StatusNotFound, "not_found", "id not found")
+		}
+		if err != nil {
+			return 0, nil, err
+		}
+		params := sqlcgen.UpdateProgramParams{
+			ID: p.ID, Name: p.Name, State: p.State, ArchivedBy: p.ArchivedBy, AutoScan: p.AutoScan, Now: s.now(),
+		}
+		if body.Name != nil {
+			if p.Origin != "manual" {
+				return refuse(http.StatusConflict, "owned_by_sync", "a synced program takes its name from ScopesExtractor")
+			}
+			if params.Name = strings.TrimSpace(*body.Name); params.Name == "" {
+				return refuse(http.StatusBadRequest, "bad_field", "name cannot be empty")
+			}
+		}
+		if body.State != nil && *body.State != p.State {
+			switch *body.State {
+			case "active", "paused":
+				params.State, params.ArchivedBy = *body.State, nil
+			case "archived":
+				user := "user"
+				params.State, params.ArchivedBy = "archived", &user
+			default:
+				return refuse(http.StatusBadRequest, "bad_field", "state is active, paused or archived")
+			}
+		}
+		if body.AutoScan != nil {
+			var v *string
+			if err := json.Unmarshal(body.AutoScan, &v); err != nil || !validAutoScan(v) {
+				return refuse(http.StatusBadRequest, "bad_field", "auto_scan is off, on_new or null")
+			}
+			params.AutoScan = v
+		}
 		updated, err := q.UpdateProgram(r.Context(), params)
 		if err != nil {
 			return 0, nil, err
@@ -384,9 +393,18 @@ func (s *server) patchRule(w http.ResponseWriter, r *http.Request) {
 		if body.Note != nil {
 			note = body.Note
 		}
-		if next == (scope.Rule{Kind: old.Kind, Matcher: old.Matcher, Pattern: old.Pattern}) && deref(note) == deref(old.Note) {
-			writeError(w, http.StatusBadRequest, "no_change", "the rule would be the same")
-			return 0, nil, errHandled
+		if next == (scope.Rule{Kind: old.Kind, Matcher: old.Matcher, Pattern: old.Pattern}) {
+			if deref(note) == deref(old.Note) {
+				writeError(w, http.StatusBadRequest, "no_change", "the rule would be the same")
+				return 0, nil, errHandled
+			}
+			// Only its note: closed and opened again, an apex would start a new
+			// wildcard, without its history and scanned as new.
+			row, err := q.SetRuleNote(r.Context(), sqlcgen.SetRuleNoteParams{ID: old.ID, Note: note})
+			if err != nil {
+				return 0, nil, err
+			}
+			return http.StatusOK, ruleWritten{ruleView: viewRule(row)}, nil
 		}
 		// An edit is a close and an open, so the history holds both versions.
 		if _, err := q.CloseRule(r.Context(), sqlcgen.CloseRuleParams{ID: old.ID, Now: now}); err != nil {

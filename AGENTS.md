@@ -32,7 +32,7 @@ every program hunted on, keeps it fresh, and makes it queryable through a filter
 
 | Task | Command |
 |---|---|
-| Validate a change | `make check`: vet, lint, unit tests, sqlc diff, UI types |
+| Validate a change | `make check`: vet, lint, unit tests, sqlc diff, UI types and tests |
 | Integration tests | `make test-integration`, needs Docker |
 | One package | `go test ./internal/search/`, with `-tags integration` for its integration tests |
 | Local stack | `cp .env.example .env`, fill it in, `make up` |

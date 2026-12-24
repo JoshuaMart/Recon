@@ -114,7 +114,6 @@ func redirect(r *fingerprint.Result) bool {
 
 // Outcome is what writing a render did.
 type Outcome struct {
-	Changed        bool
 	TechChanges    int
 	ScreenshotKept bool
 	ScreenshotSize int
@@ -151,8 +150,14 @@ func (w *Writer) Result(ctx context.Context, t Target, r *fingerprint.Result) (O
 		return out, err
 	}
 	data := fingerprint.Normalize(r)
-	obs, err := wr.Observe(ctx, t.AssetID, "fingerprint", "ok", data, r.Version)
-	if err != nil {
+	// Compared with the last page seen: a failed render in between is an
+	// observation too, and says nothing of the page.
+	ok := "ok"
+	before, err := q.LastData(ctx, sqlcgen.LastDataParams{AssetID: t.AssetID, Layer: "fingerprint", Outcome: &ok})
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return out, err
+	}
+	if _, err := wr.Observe(ctx, t.AssetID, "fingerprint", "ok", data, r.Version); err != nil {
 		return out, err
 	}
 	// The first successful render is a first sight, not a change: its
@@ -162,12 +167,11 @@ func (w *Writer) Result(ctx context.Context, t Target, r *fingerprint.Result) (O
 		return out, err
 	}
 	out.TechChanges = n
-	if obs.Inserted && obs.Before != nil {
-		out.Changed = true
-		if other, err := otherThanTech(obs.Before, data); err != nil {
+	if before != nil {
+		if other, err := otherThanTech(before, data); err != nil {
 			return out, err
 		} else if other {
-			if err := wr.Change(ctx, t.AssetID, "render_changed", "fingerprint", obs.Before, data); err != nil {
+			if err := wr.Change(ctx, t.AssetID, "render_changed", "fingerprint", json.RawMessage(before), data); err != nil {
 				return out, err
 			}
 		}
@@ -216,6 +220,25 @@ func (w *Writer) Unreachable(ctx context.Context, t Target, reason string) error
 	if _, _, err := wr.Settle(ctx, inventory.Settle{ID: t.AssetID, Kind: t.Kind, Outcomes: map[string]string{"fingerprint": "error"}, Verify: true}); err != nil {
 		return err
 	}
+	failures, err := q.RecordRenderFailure(ctx, t.AssetID)
+	if err != nil {
+		return err
+	}
+	if err := q.SetNextRender(ctx, sqlcgen.SetNextRenderParams{AssetID: t.AssetID, Next: w.after(w.retryAfter(int(failures)))}); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// Postpone puts off a render that keeps failing on the renderer's side, on the
+// curve of a failing target. Nothing is observed: the target was not measured.
+func (w *Writer) Postpone(ctx context.Context, t Target) error {
+	tx, err := w.Store.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	q := w.Store.Q.WithTx(tx)
 	failures, err := q.RecordRenderFailure(ctx, t.AssetID)
 	if err != nil {
 		return err

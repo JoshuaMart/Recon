@@ -1,8 +1,9 @@
 -- An event joins the open notification of its group, or opens one due at the
--- end of its window. Locking the row keeps two events from opening two.
+-- end of its window. Locking the row keeps two events from opening two. One
+-- already tried is closed, even if it waits for a retry: a channel may have it.
 -- name: OpenNotification :one
 SELECT id FROM notification
-WHERE group_key = $1 AND sent_at IS NULL AND due_at > sqlc.arg(now)::timestamptz
+WHERE group_key = $1 AND sent_at IS NULL AND attempts = 0 AND due_at > sqlc.arg(now)::timestamptz
 ORDER BY id DESC LIMIT 1 FOR UPDATE;
 
 -- name: AppendNotification :exec
@@ -60,6 +61,10 @@ SELECT * FROM health_state WHERE component = $1;
 -- name: PutHealthState :exec
 INSERT INTO health_state (component, failing_since, announced, detail) VALUES ($1, sqlc.narg(failing_since), $2, sqlc.narg(detail))
 ON CONFLICT (component) DO UPDATE SET failing_since = EXCLUDED.failing_since, announced = EXCLUDED.announced, detail = EXCLUDED.detail;
+
+-- A component no longer configured is not checked: its last state would stay.
+-- name: ForgetComponents :exec
+DELETE FROM health_state WHERE NOT (component = ANY(sqlc.arg(checked)::text[]));
 
 -- name: FailingComponents :many
 SELECT * FROM health_state WHERE failing_since IS NOT NULL ORDER BY failing_since;

@@ -44,7 +44,7 @@ them due, and without it they would be rendered twice.
 |---|---|---|
 | `429` | `BusyError` | limit halved, pause of `Retry-After` × 0.5 to 1.5 (1 s when absent) |
 | `408`, `500` with `no responses received` or `navigating to` | `UnreachableError`, with a reason | written as an `error` outcome |
-| anything else, a client timeout included | plain error | 30 s pause, nothing written |
+| anything else, a client timeout included | plain error | 30 s pause, nothing written. The third in a row on one asset (`maxFaults`) puts that asset off instead (`Postpone`) |
 
 - Refusals received during a pause are one congestion event: the limit is halved once, not once per call.
 - The limit goes up by one every `raiseEvery` written results, never above `render.concurrency`.
@@ -61,7 +61,8 @@ them due, and without it they would be rendered twice.
 1. `Observe` the normalized data, deduplicated as any other layer.
 2. Replace the technologies, one change per difference. The first success (`last_render_at` empty) records
    none.
-3. `render_changed` when anything but the technologies differs from the previous observation.
+3. `render_changed` when anything but the technologies differs from the last **successful** observation: a failed
+   render is an observation of the same layer, and says nothing of the page.
 4. Project on `asset_current` for search: header values come from the last hop, header names from all.
 5. `Settle` the `fingerprint` layer: see [Lifecycle](lifecycle.md).
 6. Schedule: periodic, or the retry curve when there is no usable screenshot and the page is not a redirect.
@@ -112,12 +113,10 @@ the other.
 
 ## Pitfalls
 
-- **A fault that always comes from the same page is never counted.** It stays due at the head of the queue,
-  is tried again after each pause, and pauses everyone each time.
+- **Faults are counted per asset, in memory.** Without it, a page the renderer always fails on stays first in
+  line and pauses every other render at each try.
 - **A result that cannot be written** is logged and stays due, without a pause: the target is rendered again
   on a following pass, 2 seconds later at best.
-- **A failure is an observation of the same layer.** The next success differs from it, so a
-  `render_changed` is written even when the page did not move, and even on a first success.
 - **`inactive` services are still rendered**, on the retry curve.
 - **Politeness is by name.** Many domains on one address are not held back.
 
@@ -129,7 +128,7 @@ the other.
 | volatile fields, versions, precision, major | `internal/fingerprint/normalize_test.go` |
 | same image, key traversal | `internal/fingerprint/screenshot_test.go` |
 | URL, politeness, retry curve | `internal/render/dispatcher_test.go` |
-| the whole path: dedup, 429, backoff, missing capture, redirect, major version, paging, garbage collection, pause | `internal/runs/render_integration_test.go` |
+| the whole path: dedup, 429, backoff, missing capture, redirect, major version, paging, garbage collection, a paused program, a failure between two renders, a page the renderer fails on | `internal/runs/render_integration_test.go` |
 
-No test covers the limit going back up, the 30 second pause, the priority order, or the cap on kept
+No test covers the limit going back up, the priority order, or the cap on kept
 screenshots.

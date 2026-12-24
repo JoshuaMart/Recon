@@ -2,7 +2,8 @@ package lifecycle
 
 import "time"
 
-// Cadences are the configured delays. They are configuration, not constants.
+// Cadences are the delays between probes. Resolve, Full and Dormant come from
+// the configuration, the rest stays at its default.
 type Cadences struct {
 	Resolve   time.Duration   // nominal resolve cadence
 	Full      time.Duration   // nominal full cadence
@@ -85,7 +86,7 @@ func (c Cadences) Schedule(in Input, now time.Time, rnd func() float64) Plan {
 		if in.Failing["dns"] {
 			p.NextResolve = at(d)
 		}
-		if in.Failing["tcp"] || in.Failing["http"] {
+		if in.Failing["tcp"] {
 			p.NextFull = at(max(d, c.FullFloor))
 		}
 		return p
@@ -104,6 +105,14 @@ func (c Cadences) Schedule(in Input, now time.Time, rnd func() float64) Plan {
 		p.NextFull = at(c.Full)
 	}
 	return p
+}
+
+// Recheck is when a host is due for full again because one of its services
+// failed that many times in a row. A service has no date of its own: waiting
+// for the nominal full would take a week to confirm what a day can.
+func (c Cadences) Recheck(failures int, now time.Time, rnd func() float64) time.Time {
+	d := max(c.Flapping[min(max(failures-1, 0), len(c.Flapping)-1)], c.FullFloor)
+	return now.Add(time.Duration(float64(d) * (1 + c.Jitter*(2*rnd()-1))))
 }
 
 // Retry moves the date of a stage that ran without reaching the host, keeping

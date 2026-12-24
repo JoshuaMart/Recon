@@ -7,12 +7,14 @@ import (
 	"io"
 	"log/slog"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/JoshuaMart/recon/internal/ct"
 	"github.com/JoshuaMart/recon/internal/ingest"
 	"github.com/JoshuaMart/recon/internal/runs"
+	"github.com/JoshuaMart/recon/internal/scope"
 )
 
 func stream(t *testing.T, f *fixture, c *manualClock, perHour int) *ct.Stream {
@@ -88,16 +90,16 @@ func TestCertificateNamesEnterTheLane(t *testing.T) {
 		t.Error("the hourly ceiling let a third name in")
 	}
 	c.set(c.now().Add(time.Hour))
-	if err := s.Handle(ctx, certificate("b.example.com")); err != nil {
+	if err := s.Handle(ctx, certificate("a.example.com", "b.example.com")); err != nil {
 		t.Fatal(err)
 	}
-	if !inLane(t, f, "b.example.com") {
+	if !inLane(t, f, "a.example.com") || !inLane(t, f, "b.example.com") {
 		t.Error("the next hour refused a name")
 	}
 
 	// Archived, a new certificate revives it; alive, it is left alone.
-	if _, err := f.st.Pool.Exec(ctx, `UPDATE asset_current SET lifecycle = 'archived', ct_lane = false, next_resolve_at = NULL WHERE key = 'a.example.com'`); err != nil {
-		t.Fatal(err)
+	if tag, err := f.st.Pool.Exec(ctx, `UPDATE asset_current SET lifecycle = 'archived', ct_lane = false, next_resolve_at = NULL WHERE key = 'a.example.com'`); err != nil || tag.RowsAffected() != 1 {
+		t.Fatalf("archiving a: %v %v", tag, err)
 	}
 	if _, err := f.st.Pool.Exec(ctx, `UPDATE asset_current SET lifecycle = 'active', ct_lane = false, next_resolve_at = NULL WHERE key = 'b.example.com'`); err != nil {
 		t.Fatal(err)
@@ -115,6 +117,104 @@ func TestCertificateNamesEnterTheLane(t *testing.T) {
 	}
 }
 
+// The renewals of a known perimeter do not use up the hour of a new name, and
+// an exclusion holds as soon as it is written, before the next reload.
+func TestKnownNamesAndNewRulesOnTheFeed(t *testing.T) {
+	ctx := context.Background()
+	f := setup(t)
+	c := &manualClock{t: time.Date(2026, 10, 2, 12, 0, 0, 0, time.UTC)}
+	s := stream(t, f, c, 1)
+	if err := s.Handle(ctx, certificate("a.example.com")); err != nil {
+		t.Fatal(err)
+	}
+	// Three hours on, past the cache: a is known, so new.example.com comes in.
+	c.set(c.now().Add(3 * time.Hour))
+	if err := s.Handle(ctx, certificate("a.example.com", "new.example.com")); err != nil {
+		t.Fatal(err)
+	}
+	if !inLane(t, f, "new.example.com") {
+		t.Error("a renewal took the place of a new name")
+	}
+
+	if _, err := scope.OpenRule(ctx, f.st.Q, f.program.ID, scope.Rule{Kind: scope.Exclude, Matcher: scope.FQDN, Pattern: "late.example.com"}, "local", nil, c.now()); err != nil {
+		t.Fatal(err)
+	}
+	c.set(c.now().Add(time.Hour))
+	if err := s.Handle(ctx, certificate("late.example.com")); err != nil {
+		t.Fatal(err)
+	}
+	if got := current(t, f.st, f.program.ID, "fqdn", "late.example.com"); got.ScopeStatus != "out_of_scope" || inLane(t, f, "late.example.com") {
+		t.Errorf("a name excluded since the last reload = %s, lane %v", got.ScopeStatus, inLane(t, f, "late.example.com"))
+	}
+
+	if _, err := f.st.Pool.Exec(ctx, `UPDATE program SET state = 'paused' WHERE id = $1`, f.program.ID); err != nil {
+		t.Fatal(err)
+	}
+	c.set(c.now().Add(time.Hour))
+	if err := s.Handle(ctx, certificate("paused.example.com")); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	_ = f.st.Pool.QueryRow(ctx, `SELECT count(*) FROM asset WHERE key = 'paused.example.com'`).Scan(&n)
+	if n != 0 {
+		t.Error("a paused program gained a name before the next reload")
+	}
+}
+
+// A full cut short before a host leaves it in the lane: with verification off
+// nothing else would ever scan its ports.
+func TestAnUnreachedHostStaysInTheLane(t *testing.T) {
+	ctx := context.Background()
+	f := setup(t)
+	c := &manualClock{t: time.Date(2026, 10, 2, 12, 0, 0, 0, time.UTC)}
+	w := &world{host: func(name string) ingest.Host { h := live(); h.Host = name; return h }}
+	f.sched = laneScheduler(f, w, c)
+	if err := stream(t, f, c, 10).Handle(ctx, certificate("new.example.com")); err != nil {
+		t.Fatal(err)
+	}
+	step := func() {
+		t.Helper()
+		cur := current(t, f.st, f.program.ID, "fqdn", "new.example.com")
+		due := cur.NextResolveAt
+		if cur.NextFullAt != nil {
+			due = cur.NextFullAt
+		}
+		c.set(due.Add(time.Second))
+		if err := f.sched.Pass(ctx); err != nil {
+			t.Fatal(err)
+		}
+		waitIdle(t, f)
+	}
+	step() // resolve: active, its full due
+	w.mu.Lock()
+	reached := w.host
+	w.host = func(n string) ingest.Host { return ingest.Host{Host: n, Status: "discovered"} }
+	w.mu.Unlock()
+	step()
+	if !inLane(t, f, "new.example.com") {
+		t.Fatal("a host its full never reached left the lane")
+	}
+	w.mu.Lock()
+	w.host = reached
+	w.mu.Unlock()
+	step()
+	if inLane(t, f, "new.example.com") {
+		t.Error("a host measured by its full stayed in the lane")
+	}
+	ns, err := f.st.Q.RecentNotifications(ctx)
+	if err != nil || len(ns) != 1 || ns[0].Link == nil || !strings.Contains(*ns[0].Link, "view=hosts") {
+		t.Errorf("notifications = %+v %v, want one whose link opens the hosts: a service never has the source certstream", ns, err)
+	}
+}
+
+func laneScheduler(f *fixture, w *world, c *manualClock) *runs.Scheduler {
+	return &runs.Scheduler{
+		Store: f.st, Runner: w, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Slots: 1, Timeout: 30 * time.Minute, Ports: []int{5432, 8080}, Tick: time.Hour, Now: c.now,
+		Verification: false, Batch: 100, Rand: func() float64 { return 0.5 }, PublicURL: "http://recon.test",
+	}
+}
+
 // With verification off, the lane still probes what a certificate brought:
 // resolve, then full, then the notification, then the host leaves the lane.
 func TestTheLaneRunsWithVerificationOff(t *testing.T) {
@@ -122,11 +222,7 @@ func TestTheLaneRunsWithVerificationOff(t *testing.T) {
 	f := setup(t)
 	w := &world{host: func(name string) ingest.Host { h := live(); h.Host = name; return h }}
 	c := &manualClock{t: time.Date(2026, 10, 2, 12, 0, 0, 0, time.UTC)}
-	f.sched = &runs.Scheduler{
-		Store: f.st, Runner: w, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Slots: 1, Timeout: 30 * time.Minute, Ports: []int{5432, 8080}, Tick: time.Hour, Now: c.now,
-		Verification: false, Batch: 100, Rand: func() float64 { return 0.5 }, PublicURL: "http://recon.test",
-	}
+	f.sched = laneScheduler(f, w, c)
 	// A host of the inventory, due for verification: off, it must stay put.
 	if _, err := f.st.Pool.Exec(ctx, `INSERT INTO asset (program_id, kind, key, host, discovery_source, scope_status, first_seen, last_seen)
 		VALUES ($1, 'fqdn', 'old.example.com', 'old.example.com', 'manual', 'in_scope', now(), now())`, f.program.ID); err != nil {

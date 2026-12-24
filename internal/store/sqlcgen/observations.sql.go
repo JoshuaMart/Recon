@@ -95,6 +95,29 @@ func (q *Queries) InsertObservation(ctx context.Context, arg InsertObservationPa
 	return err
 }
 
+const lastData = `-- name: LastData :one
+SELECT data FROM observation
+WHERE asset_id = $1 AND layer = $2
+  AND ($3::text IS NULL OR outcome = $3::text)
+ORDER BY observed_at DESC, id DESC
+LIMIT 1
+`
+
+type LastDataParams struct {
+	AssetID uuid.UUID `json:"asset_id"`
+	Layer   string    `json:"layer"`
+	Outcome *string   `json:"outcome"`
+}
+
+// The data of an asset's last observation on a layer, of that outcome when one
+// is given.
+func (q *Queries) LastData(ctx context.Context, arg LastDataParams) ([]byte, error) {
+	row := q.db.QueryRow(ctx, lastData, arg.AssetID, arg.Layer, arg.Outcome)
+	var data []byte
+	err := row.Scan(&data)
+	return data, err
+}
+
 const lastObservation = `-- name: LastObservation :one
 SELECT id, observed_at, outcome, data, (outcome = $1 AND data = $2::jsonb)::bool AS same
 FROM observation

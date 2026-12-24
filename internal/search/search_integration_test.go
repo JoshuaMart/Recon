@@ -345,15 +345,20 @@ func TestEveryQueryOnThePageRuns(t *testing.T) {
 func TestRefusalsNameWhatIsWrong(t *testing.T) {
 	w := setup(t)
 	for q, kind := range map[string]string{
-		"techs:nginx":       "unknown_field",
-		"status:abc":        "bad_value",
-		"state:alive":       "bad_value",
-		"title:>5":          "bad_value",
-		"host:/(/":          "bad_value",
-		"has:everything":    "unknown_field",
-		"first_seen:monday": "bad_value",
-		"tech:nginx@latest": "bad_value",
-		"scope:inside":      "bad_value",
+		"techs:nginx":             "unknown_field",
+		"status:abc":              "bad_value",
+		"state:alive":             "bad_value",
+		"title:>5":                "bad_value",
+		"host:/(/":                "bad_value",
+		"has:everything":          "unknown_field",
+		"first_seen:monday":       "bad_value",
+		"tech:nginx@latest":       "bad_value",
+		"scope:inside":            "bad_value",
+		"port:99999999999":        "bad_value",
+		"port:1..99999999999":     "bad_value",
+		"asn:4294967296":          "bad_value",
+		"title:/a(?i:b)/":         "bad_value",
+		"-title:/a{300}/ port:80": "bad_value",
 	} {
 		_, err := search.Search(context.Background(), w.st.Pool, search.Request{Query: q, Limit: 5, Now: now})
 		var qe *search.QueryError
@@ -426,6 +431,42 @@ func TestFacets(t *testing.T) {
 	for _, c := range f["technologies"] {
 		if _, err := search.Parse(c.Term); err != nil {
 			t.Errorf("facet term %q does not parse", c.Term)
+		}
+	}
+}
+
+// What refuses a search refuses its facets, its export and its saving too.
+func TestEveryReadRefusesTheSame(t *testing.T) {
+	w := setup(t)
+	ctx := context.Background()
+	for name, req := range map[string]search.Request{
+		"view":  {View: "everything", Now: now},
+		"regex": {Query: "title:/a(?i:b)/", Now: now},
+	} {
+		_, ferr := search.Facets(ctx, w.st.Pool, req)
+		for read, err := range map[string]error{"facets": ferr, "validate": search.Validate(ctx, w.st.Pool, req)} {
+			var qe *search.QueryError
+			if !asQueryError(err, &qe) || qe.Kind != "bad_value" {
+				t.Errorf("%s, %s: %v", name, read, err)
+			}
+		}
+	}
+	_, err := search.Feed(ctx, w.st.Pool, search.FeedRequest{Query: "title:/a(?i:b)/", Limit: 1, Now: now})
+	var qe *search.QueryError
+	if !asQueryError(err, &qe) || qe.Field != "title" {
+		t.Errorf("feed: %v", err)
+	}
+}
+
+// AS numbers go past what a signed 32 bit integer holds.
+func TestLargeASNumbers(t *testing.T) {
+	w := setup(t)
+	if _, err := w.st.Pool.Exec(context.Background(), `UPDATE asset_current SET asn = 4200000000 WHERE asset_id = (SELECT asset_id FROM asset_current WHERE kind = 'service' LIMIT 1)`); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{"asn:4200000000", "asn:>4000000000"} {
+		if got := w.keys(t, q, ""); len(got) != 1 {
+			t.Errorf("%s = %v, want one", q, got)
 		}
 	}
 }
