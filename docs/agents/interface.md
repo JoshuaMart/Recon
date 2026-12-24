@@ -137,7 +137,8 @@ Build a term with `quote`, never by hand: a tag or a name with a space becomes t
 - **"Scan the oldest" does not call `POST /api/wildcards/recon`.** It queues the rows shown one by one, so
   that what the filters hide is never scanned, and orders them by last recon itself, whatever the table is sorted by.
 - **A change holds the whole observation, before and after.** `parts` compares them key by key. It skips
-  `technologies`, which have changes of their own, and compares the last hop of a `chain`, the page seen.
+  `technologies`, which have changes of their own, and compares the last hop of a `chain`, the page seen. It puts the telling keys first itself:
+  `jsonb` gives them back in an order of its own, and only the first four are shown.
 - **Each filter in use costs one more facets request**, on the query without it: counted with its own values, it
   would not list the others it could also keep. Results do not wait for them.
 - **Opening an asset writes**: it marks it as seen, then refreshes the unseen count.

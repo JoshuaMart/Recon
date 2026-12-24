@@ -59,9 +59,17 @@ export function parts(c: { kind: string; before: unknown; after: unknown }): Par
 	return moved(before, after);
 }
 
+// What says the most of a change, first: the database gives keys in an order of
+// its own, and only the first parts are shown.
+const telling = ['status_code', 'title', 'final_url', 'external_redirect', 'chain', 'url', 'server', 'addresses', 'cname'];
+// A certificate renewed on its date, and headers, come after the rest.
+const least = ['tls', 'headers'];
+const rank = (key: string) => (telling.includes(key) ? telling.indexOf(key) : telling.length + least.indexOf(key) + 1);
+
 function moved(before: Values, after: Values): Part[] {
 	const out: Part[] = [];
-	for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
+	const keys = [...new Set([...Object.keys(before), ...Object.keys(after)])];
+	for (const key of keys.sort((a, b) => rank(a) - rank(b))) {
 		const [b, a] = [before[key], after[key]];
 		// The technologies of a page have changes of their own.
 		if (key === 'technologies' || JSON.stringify(b) === JSON.stringify(a)) continue;

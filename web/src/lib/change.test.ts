@@ -41,6 +41,13 @@ test('a render compares the page it ended on, and leaves technologies to their o
 	]);
 });
 
+test('what says the most comes first, whatever the order of the keys', () => {
+	// As jsonb gives them: the shortest first.
+	const before = { tls: { sans: ['a'] }, title: 'A', scheme: 'http', status_code: 200 };
+	const after = { tls: { sans: ['b'] }, title: 'B', scheme: 'https', status_code: 500 };
+	assert.deepEqual(parts({ kind: 'http_changed', before, after }).map((p) => p.name), ['status code', 'title', 'scheme', 'sans']);
+});
+
 test('a change that holds one value gives it bare', () => {
 	assert.deepEqual(parts({ kind: 'new_asset', before: null, after: { host: 'a' } }), []);
 	assert.deepEqual(parts({ kind: 'port_opened', before: null, after: { port: 80 } }), [{ name: '', from: undefined, to: '80' }]);
