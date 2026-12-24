@@ -3,19 +3,20 @@
 Personal attack surface management for bug bounty: one user, one instance. Recon keeps an inventory of
 every program hunted on, keeps it fresh, and makes it queryable through a filter language.
 
-The design in `docs/architecture/` is the source of truth, and code follows it.
-
 ## Before a change
 
-1. Read `principles.md`: every decision answers to it.
-2. Read `roadmap.md`: what is built, and what comes next.
-3. Read the page of the area you touch (see [Code map](#code-map)), `glossary.md` when a term is unclear.
+1. Read [`docs/guide/principles.md`](docs/guide/principles.md): every decision answers to it.
+2. Read the page of the area you touch in `docs/agents/` (see [Code map](#code-map)): the invariants and
+   pitfalls the code does not show. [`docs/agents/architecture.md`](docs/agents/architecture.md) first.
+3. Check [`docs/roadmap/todo.md`](docs/roadmap/todo.md): the odd behavior you found may be a known bug.
 
-`docs/index.md` holds the goals, and what is in and out of scope.
+`docs/index.md` says what is in and out of scope, `docs/guide/glossary.md` what a term means.
 
 ## Rules
 
-- A structural decision not in the design goes into the docs first, then into code.
+- The docs and the code change in the same commit: the page in `docs/agents/`, the one in `docs/guide/` if
+  the owner sees the difference, and `docs/roadmap/` for what is settled or found.
+- A structural decision goes into the docs first, then into code.
 - A test that does not contain the discriminating case measures nothing: check it fails without the fix.
 - Configuration is read only in `internal/config` (the linter enforces it). `config.example.yml` lists
   every setting with its default (a test checks it).
@@ -48,26 +49,27 @@ The secret scan runs before each commit once `git config core.hooksPath .githook
 One Go binary (`cmd/recon`) holds the API, the embedded interface and the loops. Loops never call each
 other: they communicate through the database.
 
-| Path | Holds | Design page |
+| Path | Holds | Read in `docs/agents/` |
 |---|---|---|
-| `internal/scope` | rule matching, the ScopesExtractor sync | `programs.md` |
-| `internal/inventory`, `internal/ingest` | assets, observations, changes; FastRecon reports | `data-model.md`, `discovery.md` |
-| `internal/runs` | run queue, scheduler, the `serve` and `scaleway` runners, run tokens | `stack.md` |
+| `internal/scope` | rules, matching, the ScopesExtractor sync | `scope.md` |
+| `internal/ingest`, `internal/inventory` | reports to assets, observations and changes | `ingestion.md` |
+| `internal/canon`, `internal/enrich` | canonical names; ASN and country | `ingestion.md` |
+| `internal/runs` | run queue, scheduler, the `serve` and `scaleway` runners, run tokens | `runs.md` |
 | `internal/lifecycle` | state machine and backoff, pure functions | `lifecycle.md` |
-| `internal/ct` | Certificate Transparency matcher | `discovery.md` |
-| `internal/render`, `internal/fingerprint` | render dispatcher; Fingerprinter client, versions, screenshots | `fingerprinting.md` |
+| `internal/ct` | Certificate Transparency reader, matcher and writer | `ct.md` |
+| `internal/render`, `internal/fingerprint` | render dispatcher; Fingerprinter client, versions, screenshots | `rendering.md` |
 | `internal/search` | parser, AST, SQL compiler, facets, feed, export | `search.md` |
 | `internal/notify` | outbox, channels, saved search alerts, health checks | `notifications.md` |
-| `internal/api` | HTTP handlers | `api.md` |
+| `internal/api` | HTTP handlers, authentication | `api.md` |
 | `internal/ui`, `web/` | the embedded build; its SvelteKit source | `interface.md` |
 | `internal/store`, `db/` | pool, generated queries; migrations and SQL | `data-model.md` |
-| `deploy/compose` | local and production stacks, Dockerfile, backup, isolation check | `stack.md` |
+| `internal/config`, `deploy/compose` | settings; both stacks, Dockerfile, backup, isolation check | `deployment.md` |
 
 ## Pitfalls
 
-- **Search examples are tests.** The integration suite runs every query of `docs/architecture/search.md`:
+- **Search examples are tests.** The integration suite runs every query of `docs/guide/search.md`:
   a new example there must work.
-- **Verification is off in the local stack** (`VERIFICATION_ENABLED`), on by default in the config.
+- **Verification is off in both Compose stacks** (`VERIFICATION_ENABLED`), on by default in the config.
 - **CT candidates bypass both switches.** `candidate` runs probe them even with verification off, and
   always on `serve`, even with the `scaleway` runner.
 - **The CT reader only matches in memory.** A separate writer does the database work, so the feed never

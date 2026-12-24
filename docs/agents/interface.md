@@ -1,0 +1,117 @@
+---
+description: How web/ is organized, how the build is embedded and served, and the conventions of its code.
+---
+
+# Interface
+
+The SvelteKit application in `web/`, and `internal/ui`, which serves it. What the screens are for is in the
+[guide](../guide/interface.md).
+
+## From source to binary
+
+```mermaid
+flowchart LR
+  W[web/src] -->|vite build| B[web/build]
+  B -->|make ui| D[internal/ui/dist]
+  B -->|Dockerfile| D
+  D -->|go:embed| G[recon binary]
+```
+
+- `internal/ui/dist` is not in git, only its `.gitkeep` is, so `go build` works without Node. A binary built
+  that way answers `503` on every page, with the command to run.
+- `make ui` does not rebuild the binary. The image builds its own interface and ignores a local one.
+- It is a single page application: no server rendering, no prerendering, `index.html` as the fallback.
+
+## How it is served
+
+`Handler` in `internal/ui/ui.go`:
+
+| Path | Answer |
+|---|---|
+| a file of the build | the file, cached forever under `_app/immutable/` |
+| no such file, with an extension | `404`: a stale chunk must fail loudly rather than load a page as a script |
+| anything else | `index.html`, never cached without a check |
+
+Two consequences: **a page's path must not end with something like `.com`**, which reads as a missing file,
+and a page must not sit at `/runs/{id}/targets` or `/runs/{id}/report`, which belong to the
+[API](api.md#routes-a-job-calls).
+
+## CSP and the boot script
+
+Titles, headers and screenshots written by targets are shown here, so the policy allows nothing from
+elsewhere. `policy` builds it at startup from the embedded `index.html`.
+
+| Allowed | Why |
+|---|---|
+| scripts from the instance, and the inline boot script by its hash | SvelteKit starts the application with one inline script, which changes with each build |
+| inline styles | `style` attributes, starting with the one in `app.html` |
+| `data:` images, no `data:` font or script | `assetsInlineLimit: 0` in `vite.config.ts` keeps every asset a file |
+
+- The hash covers `<script>` tags without attributes only. An inline script with one is blocked.
+- Nothing loads from a CDN: fonts are npm packages, icons are inline SVG.
+- **`make ui-dev` sends no CSP.** Check anything touching scripts, fonts or assets on the embedded build.
+
+## Working on it
+
+`make ui-dev` serves on :5173 and proxies `/api` to `localhost:8080`. The proxy replaces `Origin` with that
+address, since a write with the cookie must come from `public_url`. With another `public_url`, reads work and
+writes answer `403`: change `api` in `vite.config.ts`.
+
+The adapter and the rest of the SvelteKit configuration are in `vite.config.ts`: there is no
+`svelte.config.js`.
+
+## Structure
+
+| Path | Holds |
+|---|---|
+| `src/routes/` | one folder per screen, its state and its own styles |
+| `src/lib/api.ts` | the only way to call the API |
+| `src/lib/types.ts` | the answers, written by hand: nothing checks them against Go |
+| `src/lib/query.ts` | splitting and editing a query as text |
+| `src/lib/unseen.svelte.ts` | the one state shared between screens, the unseen count |
+| `src/lib/components/` | what more than one screen uses, and the activity panel |
+| `src/app.css` | the colors, and the shared classes: `panel`, `btn`, `badge`, `chip`, `mono`, `num` |
+
+## Conventions
+
+- Svelte 5 runes: `$state`, `$derived`, `$effect`, `$props`. No stores.
+- Import from `#lib/x.ts`, extension included, never `$lib`.
+- Call the API through `api`. On a `401` it goes to the sign-in page and **returns a promise that never
+  settles**, so no screen shows an error on its way out. Do not wait on it to release something global.
+- `/api/health` is the exception, read with `fetch`: it is public, and its `503` still has a body.
+- What the user would want to bookmark is in the address: Search and Changes read their query from the URL
+  and change it with `nav`. The filters of Programs, Wildcards and Runs are plain state, lost when leaving.
+- A read that a newer one may overtake takes a `ticket` and drops its answer when it is no longer the last
+  (Search, Changes).
+- After a write, load again rather than patching the local copy. The triage panel is the exception, its answer
+  is the new row.
+- Data from a target is text. There is no `{@html}`, and there must be none.
+- One dark theme. A color is always paired with a word. Labels exist for screen readers (`sr-only`).
+
+## Lists kept in step by hand
+
+| In `web/` | Must follow |
+|---|---|
+| `quote` in `query.ts` | `quote` in `internal/search/parse.go`: a term is matched as text to know whether a facet is active |
+| `kinds` in `changes/+page.svelte` | `ChangeKinds` in `internal/search/feed.go` |
+| `facetOrder` in `+page.svelte` | `facets` in `internal/search/run.go`. A facet missing here is not shown |
+| `states` in the asset page | `triageStates` in `internal/api/assets.go` |
+| `groups` in `settings/+page.svelte` | the configuration. A setting missing here still shows, under Other |
+
+Build a term with `quote`, never by hand: a tag or a name with a space becomes two terms.
+
+## Pitfalls
+
+- **The runs a screen knows are the last 100.** Wildcards takes its "running" and "queued" marks from them:
+  past 100, a row loses its mark. The API still refuses a second recon.
+- **"Scan the N oldest" does not call `POST /api/wildcards/recon`.** It queues the rows shown one by one, so
+  that what the filters hide is never scanned.
+- **Opening an asset writes**: it marks it as seen, then refreshes the unseen count.
+- The header reads health every 30 seconds, and names only the sync and the Fingerprinter. The rest of what
+  fails is in the activity panel.
+
+## Tests
+
+`web/` has none: `make ui-check` checks types, and CI builds it. `internal/ui/ui_test.go` guards the fallback,
+the cache headers, the missing chunk, the hash of the boot script and the missing build, on a made up page
+and not on the real build. That `quote` prints like the Go one has no test.

@@ -1,0 +1,139 @@
+---
+description: The Compose files, the image, the isolation check, CI and the backup script.
+---
+
+# Deployment
+
+What is in `deploy/compose`, `.github/workflows` and the `Makefile`. How to run and update it is in the
+[guide](../guide/operations.md).
+
+## The two Compose files
+
+They are two complete files, not a base and an override: **a change to a service goes in both**. CI only
+checks that each one parses.
+
+| Different on purpose | Local | Production |
+|---|---|---|
+| Entry | ports on `127.0.0.1`, for Recon, the Fingerprinter and certstream | no port. Traefik joins Recon on an external network |
+| `public_url` | `RECON_PUBLIC_URL` | built from `RECON_HOST`, so the route and the origin cannot differ |
+| `host.docker.internal` | mapped | not mapped: a ScopesExtractor on the same host needs another address |
+| Render concurrency | the default | halved, a shared VPS drops captures above |
+| certstream | free | `cpus`, `GOMAXPROCS` to the same value, and a low `cpu_shares` |
+| Capabilities of `recon` | the default ones | none |
+| Stop | 10 seconds, Docker's default | 45 seconds for Recon, 1 minute for PostgreSQL |
+| Images of the browsers and the Fingerprinter | fixed | `CHROME_IMAGE`, `FINGERPRINTER_IMAGE` |
+
+Same on purpose: the networks `control`, `scan` and `browser`, and the project name `recon`, so both use the
+same volumes on one host.
+
+### Adding a setting
+
+Neither stack mounts a configuration file or passes `.env` as a whole. A setting reaches the binary only if
+its `RECON_*` line is in the `environment` of `recon`. For one that the owner should set:
+
+1. the field, its default and its validation in `internal/config`, with a `secret` tag if it is one
+2. `config.example.yml` (tested)
+3. both Compose files, and `.env.example`
+4. `groups` in `web/src/routes/settings/+page.svelte`
+
+- Use `${X:-default}`, or `${X:?message}` when required. `CT_URL` has no colon (`${CT_URL-...}`): unset is the
+  stack's feed, set and empty turns it off.
+- An empty variable still overrides the default. Pass one only for a setting that accepts being empty.
+- A list cannot come from a variable: `RECON_DISCOVERY__PORTS=80,443` fails the start.
+- An unknown key, in the file or in the environment, is ignored without a warning.
+
+## The image
+
+`deploy/compose/Dockerfile`, built from the repository root: the interface, then the binary with the
+interface in it, then a distroless image running as uid 65532.
+
+- **No shell and no curl.** The probe is `recon healthcheck`, which calls `localhost:8080`: another
+  `http.addr` needs its `-url`.
+- `/data/screenshots` is created with the runtime user's ownership, which a named volume takes on first use.
+  A bind mount there would not be writable.
+- `up --build` does not pull. The Fingerprinter, the browsers and FastRecon follow a moving tag, so they stay
+  at the version first pulled until `docker compose pull`.
+- No image is published: production builds from its checkout.
+
+## Order of start
+
+```mermaid
+flowchart LR
+  PG[postgres healthy] --> R[recon] & B[backup]
+  C[3 browsers healthy] --> F[fingerprinter]
+```
+
+- `recon` does not wait for the Fingerprinter, FastRecon or certstream: each loop retries.
+- The Fingerprinter restarts with the browsers (`restart: true`). Its connections to a recreated browser are
+  dead, and its reconnections would close the new one in a loop.
+- `fingerprinter.yml`, `certstream.yml` and `backup.sh` are mounted, not built. A change to one does not
+  recreate its container: restart the service.
+
+## Isolation
+
+| Network | On it | Internet |
+|---|---|---|
+| `control` | PostgreSQL, the backup, Recon | none (`internal: true`) |
+| `scan` | Recon, FastRecon, certstream, the Fingerprinter | yes |
+| `browser` | the browsers, the Fingerprinter | yes |
+| `traefik`, production | Recon | Traefik's |
+
+Two properties matter: PostgreSQL is reached by Recon and the backup only, and the browsers, which run code
+from targets, reach neither. A service added to `control` breaks the first, one added to `browser` weakens the
+second.
+
+`verify-isolation.sh` probes the running stack from inside the containers. **Each "cannot reach" sits next to
+a probe that must succeed**, so that a missing tool does not pass for isolation: keep that when adding one. It
+probes `chrome-1` only, and does not check that FastRecon and certstream cannot reach PostgreSQL. It must run
+from the repository root, and is not part of CI.
+
+## Backups
+
+`backup.sh` runs in the image of the database, so that `pg_dump` matches the server: change both versions
+together. One script serves the nightly loop, the Makefile and the integration tests.
+
+| Choice | Why |
+|---|---|
+| `pipefail` | a `pg_restore` that dies halfway hands `psql` a script without `COMMIT`: it rolls back and exits 0 |
+| the schema is dropped and the dump replayed in one transaction | a failed restore changes nothing |
+| no `pg_restore --clean` | it trips over the constraints that partitions inherit |
+| written as `.part`, then renamed | a dump cut short is not taken for a good one |
+| `verify` reads the schema version and the `instance` row | an empty restore would otherwise pass |
+
+- **In `loop`, `once` is the condition of an `if`, where the shell ignores `set -e`.** A `pg_dump` that fails
+  there is still renamed to `.dump`, old dumps are pruned, and the day counts as done. `make backup` is not
+  concerned.
+- The Makefile targets only know the local stack and `var/backups`.
+- `make restore` stops Recon first, and leaves it stopped if the restore fails.
+
+## CI
+
+| Job | Checks | In `make check` |
+|---|---|---|
+| `lint` | `go vet` and golangci-lint, both with the integration tag | yes |
+| `sqlc` | generated code is up to date, queries are valid | the first only |
+| `test` | unit tests, with the race detector | yes |
+| `integration` | the same with `-tags integration`, on real PostgreSQL containers | `make test-integration` |
+| `image` | the image builds, both Compose files parse | no |
+| `web` | types, then a build | types only |
+| `docs` | the site builds | `pnpm run docs:build` |
+| `secrets` | gitleaks on the whole history | the pre-commit hook, on what is staged |
+
+- No job is filtered by path: a required check that does not run stays pending forever.
+- The versions of golangci-lint and sqlc are pinned in `ci.yml` only. Go's is in `go.mod`, `ci.yml` and the
+  Dockerfile.
+- The hook needs `git config core.hooksPath .githooks`. Without Docker it lets the commit through, with a
+  message.
+- `DOCKER_HOST` is set by the Makefile from the Docker context, since testcontainers does not read it. A plain
+  `go test -tags integration` may need it.
+
+## Tests
+
+| Guarded | By |
+|---|---|
+| a dump restores over damaged data, a truncated one changes nothing, a file that is not a dump is refused | `internal/store/store_integration_test.go` |
+| the example file equals the defaults, every setting reaches the settings page, no secret does | `internal/config/config_test.go` |
+| the runner settings | `TestRunnerValidation` |
+
+Not covered: the `loop` mode of the backup and its pruning, the isolation in CI, and that the two Compose files
+agree with each other and with `.env.example`.

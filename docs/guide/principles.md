@@ -30,7 +30,7 @@ what makes that useful.
 
 A timeout is not a death. A failure counts toward death only when something reached the target and
 reported an absence (`nxdomain`, connection refused). Everything else makes the asset
-**unobservable**, never dead. See [lifecycle](lifecycle.md#qualifying-a-failure).
+**unobservable**, never dead. See [verification](verification.md).
 
 ## P4: One producer per value
 

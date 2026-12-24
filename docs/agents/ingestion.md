@@ -1,0 +1,128 @@
+---
+description: From a FastRecon report to rows, qualification, normalization, deduplication, changes, and the transaction around them.
+---
+
+# Ingestion
+
+`internal/ingest`, on top of the `Writer` of `internal/inventory`, with `internal/canon` and
+`internal/enrich`. What it is for: [Discovery](../guide/discovery.md) and
+[Verification](../guide/verification.md). The state machine it feeds is in [Lifecycle](lifecycle.md).
+
+## Pipeline
+
+```mermaid
+flowchart TD
+  R[report] --> P{schema 1.x, and the<br/>input the run expects?}
+  P -->|no| B[refused]
+  P -->|yes| H[each host] --> C{canonical, first time,<br/>in the perimeter?}
+  C -->|no| X[counted, skipped]
+  C -->|yes| Q[qualify dns, tcp]
+  Q --> A[host and address assets]
+  A --> O[observe: normalize,<br/>compare, change]
+  O --> S[settle: counters,<br/>lifecycle, due dates]
+  S --> V[services: the same<br/>on http]
+  V --> T[render due if new or moved]
+```
+
+**The scanner is not trusted.** Outcomes are derived from the data (`qualify.go`), never read from a label.
+The perimeter is the apex for a recon, the target list for a verification or a candidate run. A service's host
+is the host being ingested, never a field of the payload. `tech` is ignored
+([P4](../guide/principles.md#p4-one-producer-per-value)).
+
+## Qualification
+
+`ok` means the target is there, `fail` that it answered with an absence, `error` that nothing conclusive was
+obtained. Only `fail` can lead to a death.
+
+| Layer | `ok` | `fail` | `error` |
+|---|---|---|---|
+| dns | live, or a name without address | `nxdomain` | the zone's wildcard, a resolver error, `nxdomain` from a degraded run |
+| tcp | a port open | every port refused | timeouts, or nothing known |
+| http | an answer | a dead origin page, or a known port refused by a clean sweep | port open without HTTP, port not seen |
+
+- A host listed as `discovered` without a reason was not reached. Nothing is observed. In a verification its
+  date still moves, as for a target missing from the report, or it would be due again at once.
+- "Name without address" is `ok`: a recon makes such a host `active`, not a candidate.
+- FastRecon counts refusals per host, not per port. A known port is `fail` only if every port that is not
+  open was refused, and if the run swept it. Behind a CDN only 80 and 443 are swept.
+- Above `maxDerivedPorts` open ports, no service is created and the known ones are not measured either.
+- Dead origins come from `verification.dead_origins`.
+
+## Observe
+
+`Writer.Observe` compares outcome and data with the last observation of the same asset and layer, in SQL, as
+`jsonb`.
+
+| Result | Written |
+|---|---|
+| same | `last_confirmed_at` and `last_producer_version` on the existing row |
+| first one | a row, no change |
+| different | a row, `last_changed`, and what `recordChange` derives |
+
+The payload structs in `normalize.go` **are** the comparison. Response time and content length are left out,
+sets are sorted, chains (`cname`, `redirects`) keep their order, URLs lose their query.
+
+- **Adding or renaming a field in a payload makes the next observation of every asset differ**: one
+  `http_changed` or `dns_changed` each. Use `omitempty`, and expect the wave for what is present.
+- `tcp` changes only compare open ports, whatever the outcome: a sweep that timed out writes `port_closed`,
+  then `port_opened` when it answers again. A shift between refused and filtered counts writes a row and moves
+  `last_changed`, with no change.
+- Values that rotate on the target's side (addresses in DNS, a title with a date) defeat the deduplication.
+
+## Current state
+
+- Writing order in `service`: observe, settle, `SetHTTPCurrent`, then the render trigger, which only takes a
+  service whose `http_state` is set.
+- `SetHTTPCurrent` runs only when HTTP answered. A service whose port closed keeps its last status and title:
+  read `lifecycle` to know whether it is still there. A service that never spoke HTTP has no address, ASN or
+  CDN.
+- `SetDNSCurrent` rewrites addresses, ASN and `cdn` on every observed pass. `cdn` comes from the port sweep, so
+  a `resolve` pass sets it back to `NULL` until the next `full`.
+- When a host becomes `inactive`, `followHost` takes its services with it. Its URLs are not followed.
+- No observation is written on a declared URL's `http` layer. Only its renders are.
+
+## Transaction and locks
+
+`Scheduler.ingest` in `internal/runs/scheduler.go` opens **one transaction for the whole report**: rows,
+end of the run, the wildcard's date, the notification. An error on one host drops the report.
+
+- `LockRunningRun` takes the run row `NOWAIT`. A second copy of the report, or a run already timed out, is
+  answered with `ErrRunClosed` before any work.
+- One `now` serves the whole report, so its changes share their timestamp: order by `at`, then `id`.
+- There is no lock on the program. A rule written meanwhile is not seen ([Scope](scope.md)).
+- Rows are locked in report order. Two reports of one program that share addresses, or a report and a sync, can
+  deadlock. PostgreSQL then aborts one of them, and nothing retries it.
+
+A recon never counts a failure and never moves an asset toward a death: `Settle` takes `Verify: false`
+([P1](../guide/principles.md#p1-absence-of-proof-is-not-proof-of-absence)).
+
+## Canonical names
+
+Every key and comparison goes through `internal/canon`.
+
+| Function | Notable |
+|---|---|
+| `FQDN` | punycode, no trailing dot. Accepts `_`, refuses addresses and single labels |
+| `Wildcard` | only `*.name`. Any other `*` is refused |
+| `Prefix` | host bits are cleared, IPv4-mapped IPv6 becomes IPv4 |
+| `URL` | http and https only. No credentials, query, fragment, default port or trailing slash |
+
+Changing one of them changes keys: existing rows keep the old form and duplicates appear.
+
+## Enrichment
+
+`internal/enrich` reads GeoLite2 files under `geoip_dir`, opened once at startup: new files need a restart.
+A nil `*GeoIP` is valid and answers nothing. A host takes the values of its **first address that is known**, in
+sorted order, so the choice is stable.
+
+## Tests
+
+| Guarded by | Invariant |
+|---|---|
+| `internal/runs/runs_integration_test.go` | an identical or noisy report writes nothing, changes, degraded runs, the perimeter of a recon |
+| `internal/runs/verification_integration_test.go` | targets only, unreached hosts move on, unswept ports are not refused, wildcards do not promote |
+| `internal/runs/jobs_integration_test.go` | a second copy is turned away |
+| `canon_test.go`, `geoip_test.go` | canonical forms; lookups, skipped when the files are absent |
+
+`internal/ingest` has no unit test of its own: its tests need Docker. Not tested: dead origin pages, too many
+ports, the `cdn` projection, two reports at once.

@@ -301,7 +301,7 @@ func TestPageExamples(t *testing.T) {
 // runs: a new example on the page that the language does not accept fails here.
 func TestEveryQueryOnThePageRuns(t *testing.T) {
 	w := setup(t)
-	doc, err := os.ReadFile("../../docs/architecture/search.md")
+	doc, err := os.ReadFile("../../docs/guide/search.md")
 	if err != nil {
 		t.Fatal(err)
 	}

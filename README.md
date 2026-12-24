@@ -76,7 +76,7 @@ flowchart LR
 | [certstream-server-go](https://github.com/d-rickyy-b/certstream-server-go) | Certificate Transparency feed |
 
 Everything but ScopesExtractor starts with `make up`. Production, on a VPS behind Traefik, is in
-[Stack and deployment](docs/architecture/stack.md#deployment).
+[Configuration and operations](docs/guide/operations.md#the-two-stacks).
 
 ## Development
 
@@ -90,5 +90,5 @@ pnpm run docs:dev        # the documentation, on :4321
 make help                # everything else
 ```
 
-The design is the source of truth: start with the [principles](docs/architecture/principles.md) and the
-[roadmap](docs/architecture/roadmap.md).
+The [guide](docs/guide/index.md) says what each brick does and what you can set, the
+[roadmap](docs/roadmap/index.md) what is left. Coding agents start with [AGENTS.md](AGENTS.md).
