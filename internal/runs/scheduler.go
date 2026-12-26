@@ -29,8 +29,10 @@ type Scheduler struct {
 	Slots   int
 	Timeout time.Duration
 	Ports   []int
-	Tick    time.Duration
-	Now     func() time.Time
+	// FirstPorts are tried first, the others only where one answers.
+	FirstPorts []int
+	Tick       time.Duration
+	Now        func() time.Time
 
 	// Verification, when on, queues runs over due hosts, Batch at a time.
 	Verification bool

@@ -22,7 +22,9 @@ type Request struct {
 	Exclude []string `json:"exclude,omitempty"`
 	Stages  string   `json:"stages"`
 	Ports   string   `json:"ports,omitempty"`
-	Timeout string   `json:"timeout,omitempty"`
+	// FirstPorts is sent even empty: it then asks for no first pass.
+	FirstPorts string `json:"first_ports"`
+	Timeout    string `json:"timeout,omitempty"`
 }
 
 // ErrBusy means the runner had no free instance: the run goes back to the

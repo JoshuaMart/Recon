@@ -119,7 +119,8 @@ Every move is recorded in the [changes](notifications.md).
 | `verification.archive_after` | `720h` | applies even with verification off |
 | `verification.dead_origins` | Cloudflare | status codes, and text in the server header or title |
 
-The ports scanned are `discovery.ports`, shared with recon. The candidate and flapping delays, the 3
+The ports scanned are `discovery.ports`, shared with recon, the [first ones](discovery.md#ports-tried-first) deciding for the
+others. The candidate and flapping delays, the 3
 failures, the 24 hours, the 14 days and the ±10 % are fixed in the code.
 
 ## What it refuses to do

@@ -20,7 +20,7 @@ func fakeServe(t *testing.T, h http.HandlerFunc) *Serve {
 }
 
 func TestServePostsTheRequestAndReturnsTheReport(t *testing.T) {
-	want := Request{Targets: []string{"a.example.com"}, Exclude: []string{"admin.example.com"}, Stages: "resolve", Ports: "80", Timeout: "30m"}
+	want := Request{Targets: []string{"a.example.com"}, Exclude: []string{"admin.example.com"}, Stages: "resolve", Ports: "80,443", FirstPorts: "80", Timeout: "30m"}
 	s := fakeServe(t, func(w http.ResponseWriter, r *http.Request) {
 		var got Request
 		if err := json.NewDecoder(r.Body).Decode(&got); err != nil || r.Method != http.MethodPost || r.URL.Path != "/run" ||

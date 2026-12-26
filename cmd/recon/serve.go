@@ -132,7 +132,7 @@ func (a *app) scheduler(ctx context.Context, geo *enrich.GeoIP) *runs.Scheduler 
 	sched := &runs.Scheduler{
 		GeoIP: geo, PublicURL: a.cfg.PublicURL, OnIngested: a.evaluator.Kick,
 		Store: a.st, Log: a.log, Slots: a.cfg.FastRecon.Slots, Timeout: a.cfg.FastRecon.Timeout,
-		Ports: a.cfg.Discovery.Ports, Tick: 5 * time.Second, Now: time.Now,
+		Ports: a.cfg.Discovery.Ports, FirstPorts: a.cfg.Discovery.FirstPorts, Tick: 5 * time.Second, Now: time.Now,
 		Verification: vc.Enabled, Batch: vc.Batch, ArchiveAfter: vc.ArchiveAfter, Cadences: &cad, Signatures: sigs,
 	}
 	if f := a.cfg.FastRecon; f.URL != "" {

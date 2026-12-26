@@ -93,6 +93,16 @@ up 5 minutes after the budget, before the deadline: in practice only jobs time o
 `Jobs` is set as soon as the Scaleway settings are, and the `/runs/` routes are always served. Only `StartJobs`
 follows `runner.provider`. So a job started before a switch to `serve` finishes normally.
 
+### The ports of a run
+
+`firstPorts` sends `discovery.first_ports` and, for a `full`, the ports its targets have a service on that is not
+archived (`KnownPorts`).
+
+- **Without the known ports, a service outside the four would stop being measured**: its host looks silent.
+- FastRecon takes one list for the whole run, so a silent target is asked for the known ports of the others too.
+- **Always sent, even empty**: empty turns the first pass off, while leaving it out means FastRecon's own default.
+- A FastRecon older than the option refuses the run (`400` on `serve`, exit 1 for a job): it is updated first.
+
 ### Starting a job
 
 `JobArgs` puts the **whole** invocation in arguments. Two facts about the platform decide it:

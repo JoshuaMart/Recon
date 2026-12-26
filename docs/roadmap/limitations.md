@@ -15,6 +15,7 @@ What to know before trusting an answer. These are accepted as they are; what sho
 | Only the first 200 names of a certificate or a page are read | a longer list loses its end |
 | A page that names a new host at each visit adds one each time | sharded or generated names pile up as candidates until their curve ends |
 | Only `discovery.ports` are scanned | a declared URL on another port is never measured, so never rendered |
+| A host silent on the first ports is not scanned on the others | a new one that listens on 9443 alone is missed. Add the port to `discovery.first_ports` |
 | More than 24 open ports on a host | taken for a host that answers on everything: none of its services is created or measured |
 | A certificate missed is missed | what was issued while the feed was down, or while Recon was too busy to write, is not read later. A recon covers it |
 | A connected feed that says nothing reads as healthy | look at the counts of the activity panel |

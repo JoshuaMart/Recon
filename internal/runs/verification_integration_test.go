@@ -26,6 +26,14 @@ type world struct {
 	recon  []byte
 	host   func(name string) ingest.Host
 	stages []string
+	asked  []runs.Request
+}
+
+// requests are the verifications asked so far.
+func (w *world) requests() []runs.Request {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return slices.Clone(w.asked)
 }
 
 func (w *world) Run(_ context.Context, req runs.Request) ([]byte, error) {
@@ -35,6 +43,7 @@ func (w *world) Run(_ context.Context, req runs.Request) ([]byte, error) {
 		return w.recon, nil
 	}
 	w.stages = append(w.stages, req.Stages)
+	w.asked = append(w.asked, req)
 	rep := ingest.Report{SchemaVersion: "1.1", Run: ingest.RunMeta{Input: "targets", Completed: true, Version: "1.2.3"}}
 	for _, t := range req.Targets {
 		h := w.host(t)

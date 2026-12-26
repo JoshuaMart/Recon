@@ -186,3 +186,51 @@ func TestTooManyOpenPortsDeriveNoService(t *testing.T) {
 		t.Errorf("24 open ports: %+v, want 24 services", s)
 	}
 }
+
+// A host that answers on nothing but a port found earlier would look silent, and
+// that port would never be asked again.
+func TestAVerificationAsksFirstForTheKnownPorts(t *testing.T) {
+	ctx := context.Background()
+	w := &world{host: func(string) ingest.Host { return live() }}
+	f, c := verifyFixture(t, w)
+	f.sched.Ports, f.sched.FirstPorts = []int{80, 443, 5432, 8080}, []int{443, 80}
+	first := func() string {
+		t.Helper()
+		if _, err := f.st.Pool.Exec(ctx, `UPDATE asset_current SET next_full_at = $1 WHERE key = 'db.example.com'`, c.now()); err != nil {
+			t.Fatal(err)
+		}
+		c.set(c.now().Add(time.Minute))
+		if err := f.sched.Pass(ctx); err != nil {
+			t.Fatal(err)
+		}
+		waitIdle(t, f)
+		reqs := w.requests()
+		last := reqs[len(reqs)-1]
+		if last.Stages != "full" || len(last.Targets) != 1 {
+			t.Fatalf("request = %+v, want a full of one host", last)
+		}
+		return last.FirstPorts
+	}
+	first() // finds 8080, beside the 5432 of the recon
+	if got := first(); got != "80,443,5432,8080" {
+		t.Errorf("first ports = %q, want the configured ones and 5432, 8080", got)
+	}
+	// Another host's port is not this one's, an archived service is gone, and a
+	// port that is no longer scanned is not asked for.
+	if _, err := f.st.Pool.Exec(ctx, `UPDATE asset_current SET lifecycle = 'archived' WHERE key = 'db.example.com:8080/tcp'`); err != nil {
+		t.Fatal(err)
+	}
+	f.sched.Ports = []int{80, 443, 8080}
+	w.answerWith(func(string) ingest.Host {
+		h := live()
+		h.Scan, h.Ports = &ingest.Scan{Scanned: 2, Filtered: 2}, nil
+		return h
+	})
+	if got := first(); got != "80,443" {
+		t.Errorf("first ports = %q, want the configured ones alone", got)
+	}
+	f.sched.FirstPorts = nil
+	if got := first(); got != "" {
+		t.Errorf("first ports = %q with the first pass off", got)
+	}
+}

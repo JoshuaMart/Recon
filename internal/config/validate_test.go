@@ -52,6 +52,7 @@ func TestAWrongValueNamesItsSetting(t *testing.T) {
 
 		{"always", func(c *Config) { c.Discovery.AutoScan = "always" }, "discovery.auto_scan"},
 		{"no port", func(c *Config) { c.Discovery.Ports = nil }, "discovery.ports"},
+		{"first port 0", func(c *Config) { c.Discovery.FirstPorts = []int{80, 0} }, "discovery.first_ports holds 0"},
 		{"port 0", func(c *Config) { c.Discovery.Ports = []int{443, 0} }, "holds 0"},
 		{"port 65536", func(c *Config) { c.Discovery.Ports = []int{65536} }, "holds 65536"},
 

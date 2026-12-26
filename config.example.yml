@@ -30,6 +30,9 @@ discovery:
           2375, 2376, 6443, 10250, 15672, 5601, 8983, 9990, 2083, 2087,
           3306, 5432, 27017, 6379, 9200, 11211, 9042, 2379,
           3389, 5900, 1080, 3128]
+  # Tried first, with the known ports of the hosts. The others are scanned only on
+  # an address that answers one, open or refused. [] scans them all everywhere.
+  first_ports: [80, 443, 8080, 8443]
 
 verification:
   enabled: true        # periodic probing of known hosts
