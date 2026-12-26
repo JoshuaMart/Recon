@@ -213,6 +213,15 @@ type Run struct {
 	Targets    []string   `json:"targets"`
 	Runner     string     `json:"runner"`
 	ExternalID *string    `json:"external_id"`
+	ReportedAt *time.Time `json:"reported_at"`
+}
+
+type RunReport struct {
+	RunID      uuid.UUID `json:"run_id"`
+	Body       []byte    `json:"body"`
+	ReceivedAt time.Time `json:"received_at"`
+	Attempts   int32     `json:"attempts"`
+	DueAt      time.Time `json:"due_at"`
 }
 
 type SavedSearch struct {

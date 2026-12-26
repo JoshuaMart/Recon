@@ -48,7 +48,8 @@ purpose, the run and the expiry, with a key derived from the API key under anoth
 |---|---|
 | `jobAuth` runs first. A malformed id, a wrong token, another run's or another purpose's | the same `401`, so the route says nothing about a run |
 | the run is not a job's, or it is a recon and has no target list | `404` |
-| the run is no longer running, or another copy of the report is being written | `409`, nothing is ingested |
+| the report is stored, to be written next | `202` |
+| the run is no longer running, or its report is already here | `409`, nothing is stored |
 | the report cannot be read | `400`, and the run is closed as failed: FastRecon does not retry a refusal |
 | the body is over 64 MiB, or the read fails | `413`, and the run stays open |
 

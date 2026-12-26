@@ -45,6 +45,13 @@ func (g *ingester) host(ctx context.Context, h Host) error {
 	g.seen[name] = true
 
 	outcome, dnsState, observed := qualifyDNS(h, g.sum.Degraded)
+	if outcome == lifecycle.Fail && !g.in.verify() && !g.held[name] {
+		// A source remembers it, and DNS says that it does not exist. Kept, it
+		// would be probed for two weeks.
+		g.sum.Nonexistent++
+		g.sum.Hosts-- // counted apart, or a list of old names reads as a find
+		return nil
+	}
 	asset, err := g.hostAsset(ctx, name, h, outcome == lifecycle.OK)
 	if err != nil {
 		return err

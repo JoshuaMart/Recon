@@ -64,6 +64,7 @@ type Scheduler struct {
 
 	wg        sync.WaitGroup
 	lastWatch time.Time
+	inbox     inbox
 }
 
 // Runners as the run table names them.

@@ -80,7 +80,7 @@ WHERE id = (
   ORDER BY (r.kind = 'candidate') DESC, r.queued_at, r.id
   LIMIT 1 FOR UPDATE OF r SKIP LOCKED
 )
-RETURNING id, program_id, kind, stage, wildcard_id, state, trigger, queued_at, started_at, finished_at, deadline, error, report_meta, ingest, targets, runner, external_id
+RETURNING id, program_id, kind, stage, wildcard_id, state, trigger, queued_at, started_at, finished_at, deadline, error, report_meta, ingest, targets, runner, external_id, reported_at
 `
 
 type ClaimQueuedRunParams struct {
@@ -117,6 +117,7 @@ func (q *Queries) ClaimQueuedRun(ctx context.Context, arg ClaimQueuedRunParams) 
 		&i.Targets,
 		&i.Runner,
 		&i.ExternalID,
+		&i.ReportedAt,
 	)
 	return i, err
 }
@@ -153,7 +154,7 @@ const enqueueRun = `-- name: EnqueueRun :one
 INSERT INTO run (program_id, kind, stage, wildcard_id, trigger, queued_at)
 VALUES ($1, $2, $3, $5, $4, $6::timestamptz)
 ON CONFLICT (wildcard_id) WHERE state IN ('queued', 'running') DO NOTHING
-RETURNING id, program_id, kind, stage, wildcard_id, state, trigger, queued_at, started_at, finished_at, deadline, error, report_meta, ingest, targets, runner, external_id
+RETURNING id, program_id, kind, stage, wildcard_id, state, trigger, queued_at, started_at, finished_at, deadline, error, report_meta, ingest, targets, runner, external_id, reported_at
 `
 
 type EnqueueRunParams struct {
@@ -193,6 +194,7 @@ func (q *Queries) EnqueueRun(ctx context.Context, arg EnqueueRunParams) (Run, er
 		&i.Targets,
 		&i.Runner,
 		&i.ExternalID,
+		&i.ReportedAt,
 	)
 	return i, err
 }
@@ -263,7 +265,7 @@ func (q *Queries) FinishRun(ctx context.Context, arg FinishRunParams) (int64, er
 }
 
 const getRun = `-- name: GetRun :one
-SELECT id, program_id, kind, stage, wildcard_id, state, trigger, queued_at, started_at, finished_at, deadline, error, report_meta, ingest, targets, runner, external_id FROM run WHERE id = $1
+SELECT id, program_id, kind, stage, wildcard_id, state, trigger, queued_at, started_at, finished_at, deadline, error, report_meta, ingest, targets, runner, external_id, reported_at FROM run WHERE id = $1
 `
 
 func (q *Queries) GetRun(ctx context.Context, id uuid.UUID) (Run, error) {
@@ -287,6 +289,7 @@ func (q *Queries) GetRun(ctx context.Context, id uuid.UUID) (Run, error) {
 		&i.Targets,
 		&i.Runner,
 		&i.ExternalID,
+		&i.ReportedAt,
 	)
 	return i, err
 }
@@ -361,7 +364,7 @@ func (q *Queries) ListOpenRules(ctx context.Context, programID uuid.UUID) ([]Sco
 }
 
 const listRuns = `-- name: ListRuns :many
-SELECT r.id, r.program_id, r.kind, r.stage, r.wildcard_id, r.state, r.trigger, r.queued_at, r.started_at, r.finished_at, r.deadline, r.error, r.report_meta, r.ingest, r.targets, r.runner, r.external_id, w.apex FROM run r LEFT JOIN wildcard w ON w.id = r.wildcard_id
+SELECT r.id, r.program_id, r.kind, r.stage, r.wildcard_id, r.state, r.trigger, r.queued_at, r.started_at, r.finished_at, r.deadline, r.error, r.report_meta, r.ingest, r.targets, r.runner, r.external_id, r.reported_at, w.apex FROM run r LEFT JOIN wildcard w ON w.id = r.wildcard_id
 WHERE ($1::uuid IS NULL OR r.program_id = $1)
 ORDER BY r.queued_at DESC, r.id DESC
 LIMIT $2
@@ -404,6 +407,7 @@ func (q *Queries) ListRuns(ctx context.Context, arg ListRunsParams) ([]ListRunsR
 			&i.Run.Targets,
 			&i.Run.Runner,
 			&i.Run.ExternalID,
+			&i.Run.ReportedAt,
 			&i.Apex,
 		); err != nil {
 			return nil, err
@@ -538,7 +542,7 @@ func (q *Queries) RequeueRun(ctx context.Context, id uuid.UUID) error {
 
 const runningJobs = `-- name: RunningJobs :many
 SELECT id, kind, wildcard_id, external_id FROM run
-WHERE state = 'running' AND runner = 'scaleway' AND external_id IS NOT NULL
+WHERE state = 'running' AND runner = 'scaleway' AND external_id IS NOT NULL AND reported_at IS NULL
 `
 
 type RunningJobsRow struct {
@@ -548,7 +552,9 @@ type RunningJobsRow struct {
 	ExternalID *string    `json:"external_id"`
 }
 
-// The jobs a remote runner is waited for: their state is read every minute.
+// The jobs a remote runner is waited for: their state is read every minute. Not
+// once the report is here: a job that ends with an error code after posting it is
+// called failed by the platform.
 func (q *Queries) RunningJobs(ctx context.Context) ([]RunningJobsRow, error) {
 	rows, err := q.db.Query(ctx, runningJobs)
 	if err != nil {
@@ -590,7 +596,7 @@ func (q *Queries) SetExternalID(ctx context.Context, arg SetExternalIDParams) er
 
 const timeOutRuns = `-- name: TimeOutRuns :many
 UPDATE run SET state = 'timed_out', finished_at = $1::timestamptz, error = 'deadline passed'
-WHERE state = 'running' AND deadline < $1::timestamptz
+WHERE state = 'running' AND deadline < $1::timestamptz AND reported_at IS NULL
 RETURNING id, kind, wildcard_id, runner, external_id
 `
 
@@ -602,6 +608,7 @@ type TimeOutRunsRow struct {
 	ExternalID *string    `json:"external_id"`
 }
 
+// A run whose report is here is only waiting to be written.
 func (q *Queries) TimeOutRuns(ctx context.Context, now time.Time) ([]TimeOutRunsRow, error) {
 	rows, err := q.db.Query(ctx, timeOutRuns, now)
 	if err != nil {

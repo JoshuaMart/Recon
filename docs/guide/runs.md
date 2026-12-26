@@ -43,7 +43,7 @@ stateDiagram-v2
   [*] --> queued
   queued --> running: a slot is free
   running --> queued: FastRecon is busy
-  running --> succeeded: report taken
+  running --> succeeded: report written
   running --> failed: refused, error,<br/>job failed or interrupted
   running --> timed_out: deadline passed
 ```
@@ -54,13 +54,16 @@ stateDiagram-v2
 - **A queued recon of a paused program waits** until the program is active again. A queued verification or CT
   run is closed as failed, and its hosts get new dates with the program.
 - **A run cannot be cancelled** from Recon.
+- **A job's report is stored as it arrives, then written.** The run stays `running` meanwhile: seconds for most, a few
+  minutes for a perimeter of thousands of live hosts. Neither its deadline nor a restart ends it any more. A writing
+  that fails is tried again from the copy, five times over a quarter of an hour, without scanning again.
 
 ## How long a run may last
 
 | Limit | Value | Then |
 |---|---|---|
 | FastRecon's own budget | `fastrecon.timeout` (30m) | it stops there and sends what it has |
-| The run's deadline | the budget plus 10 minutes | the run is `timed_out`, its job is stopped, a late report is refused |
+| The run's deadline, until its report arrives | the budget plus 10 minutes | the run is `timed_out`, its job is stopped, a late report is refused |
 | The job's timeout, set at Scaleway | more than the budget plus 5 minutes | Scaleway kills the job, with no report |
 
 ## Setting up Scaleway

@@ -36,6 +36,7 @@ its component, so the watcher is built after the others.
 | Loop | Runs when | Reads its work from |
 |---|---|---|
 | `runs.Scheduler` | always. Without `fastrecon.url`, runs stay queued | queued runs, due dates |
+| `runs.Scheduler.WriteReports` | always, woken by each report of a job | `run_report` |
 | `render.Dispatcher` | `render.browsers` is not empty | render due dates |
 | `scope.Syncer` | `scopes_extractor.url` is set | ScopesExtractor |
 | `ct.Stream` | `ct.url` is set | the websocket |

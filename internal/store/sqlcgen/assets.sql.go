@@ -108,6 +108,36 @@ func (q *Queries) InsertAssetCurrent(ctx context.Context, arg InsertAssetCurrent
 	return err
 }
 
+const knownHosts = `-- name: KnownHosts :many
+SELECT key FROM asset WHERE program_id = $1 AND kind = 'fqdn' AND key = ANY($2::text[])
+`
+
+type KnownHostsParams struct {
+	ProgramID uuid.UUID `json:"program_id"`
+	Names     []string  `json:"names"`
+}
+
+// Which of these host names a program holds.
+func (q *Queries) KnownHosts(ctx context.Context, arg KnownHostsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, knownHosts, arg.ProgramID, arg.Names)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil {
+			return nil, err
+		}
+		items = append(items, key)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listProgramAssets = `-- name: ListProgramAssets :many
 SELECT id, kind, key, host, port, scope_status FROM asset WHERE program_id = $1 ORDER BY id
 `

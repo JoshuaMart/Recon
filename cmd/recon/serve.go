@@ -82,6 +82,7 @@ func serve(ctx context.Context, log *slog.Logger, cfg config.Loaded, st *store.S
 		return err
 	}
 	a.loop(sched.Loop)
+	a.loop(sched.WriteReports)
 	a.renders(ctx)
 	a.loop(a.maintain)
 	a.loop(a.evaluator.Loop)

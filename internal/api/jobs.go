@@ -9,7 +9,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/JoshuaMart/recon/internal/ingest"
 	"github.com/JoshuaMart/recon/internal/runs"
 )
 
@@ -20,7 +19,7 @@ const maxReport = 64 << 20
 // Jobs is what the routes a remote job calls need from the scheduler.
 type Jobs interface {
 	Targets(ctx context.Context, id uuid.UUID) ([]string, error)
-	Deliver(ctx context.Context, id uuid.UUID, raw []byte) (ingest.Summary, error)
+	Receive(ctx context.Context, id uuid.UUID, raw []byte) error
 }
 
 // jobAuth checks a job's token for its run and purpose. It comes first and
@@ -41,7 +40,7 @@ func (s *server) jobError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, runs.ErrNotARun):
 		writeError(w, http.StatusNotFound, "not_found", "no such job run")
 	case errors.Is(err, runs.ErrRunClosed):
-		// A second copy of an ingested report, or one past its run's end.
+		// A second copy of a report, or one past its run's end.
 		writeError(w, http.StatusConflict, "run_closed", "the run is no longer running, the report is not ingested")
 	case errors.Is(err, runs.ErrBadReport):
 		writeError(w, http.StatusBadRequest, "bad_report", err.Error())
@@ -66,7 +65,8 @@ func (s *server) runTargets(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.WriteString(w, strings.Join(targets, "\n")+"\n") //nolint:gosec // plain text with nosniff, canonical host names read by FastRecon
 }
 
-// runReport takes the report a job posts.
+// runReport takes the report a job posts. It is written after the answer: the
+// job does not wait for as long as a large one takes.
 func (s *server) runReport(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.jobAuth(w, r, runs.PurposeReport)
 	if !ok {
@@ -77,10 +77,9 @@ func (s *server) runReport(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusRequestEntityTooLarge, "too_large", "the report is larger than the limit")
 		return
 	}
-	sum, err := s.RunJobs.Deliver(r.Context(), id, raw)
-	if err != nil {
+	if err := s.RunJobs.Receive(r.Context(), id, raw); err != nil {
 		s.jobError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, sum)
+	writeJSON(w, http.StatusAccepted, map[string]bool{"received": true})
 }

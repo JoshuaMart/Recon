@@ -12,6 +12,7 @@ How `internal/runs` queues FastRecon runs, starts them, and closes them. What it
 | `scheduler.go` | the pass, the claim, a run on `serve` |
 | `queue.go` | what puts a run in the queue |
 | `request.go`, `report.go` | what a run asks FastRecon, and what its report closes |
+| `inbox.go` | the reports of jobs, stored then written |
 | `closing.go` | every ending without a report, and the message of a recon |
 | `runner.go` | the `Serve` client |
 | `remote.go`, `scaleway.go`, `token.go` | runs as jobs, the platform's API, the tokens |
@@ -68,9 +69,9 @@ the start, and nothing would stop the job of a closed run later (`context.Withou
 | Ending | By |
 |---|---|
 | `succeeded` | `FinishRun`, in the ingestion transaction |
-| `failed` | `fail`: runner error, refused report, job failed |
+| `failed` | `fail`: runner error, refused report, job failed, report that never goes in |
 | `failed` at startup | `Recover`: runs left `running` **on `serve` only** |
-| `timed_out` | `TimeOutRuns`, past `deadline` (claim + `fastrecon.timeout` + `deadlineMargin`) |
+| `timed_out` | `TimeOutRuns`, past `deadline` (claim + `fastrecon.timeout` + `deadlineMargin`), unless the report is here |
 | back to `queued` | `RequeueRun`, when `serve` answers `429` |
 
 A recon that ends any of these ways also writes its notification, in the same transaction. A `serve` call gives
@@ -83,9 +84,9 @@ up 5 minutes after the budget, before the deadline: in practice only jobs time o
 | | `serve` (`execute`) | `scaleway` (`startJob`) |
 |---|---|---|
 | Targets | in the request body | fetched from `/runs/{id}/targets` |
-| Report arrives | as the response | on `/runs/{id}/report`, handled by `Deliver` |
+| Report arrives | as the response | on `/runs/{id}/report`, stored by `Receive` |
 | Report size | `maxReport` in `runner.go`, 512 MB | `maxReport` in `internal/api/jobs.go`, 64 MB |
-| Ingestion fails on our side | the run fails, the report is lost | answers 500, the run stays `running`, FastRecon posts again |
+| Ingestion fails on our side | the run fails, the report is lost | the run stays `running`, the copy is tried again |
 | Process restarts | run failed | run kept, still watched |
 | Busy | `429`, back to the queue | no such answer: a refused start fails the run |
 
@@ -128,22 +129,35 @@ changing `api_key` ends every token in flight, and their reports are lost.
 `ingest` is shared by both runners. In one transaction: `LockRunningRun` (`FOR UPDATE NOWAIT`), the inventory
 writes, `FinishRun`, the wildcard's date, the CT lane, the notification.
 
+**A job is answered before its report is written** (`inbox.go`). FastRecon keeps a tenth of its budget for the
+delivery, 3 minutes for 30, and a large perimeter takes longer to write.
+
+```mermaid
+flowchart LR
+  J[job] -->|POST| R[Receive: parse,<br/>compress, store] -->|202| J
+  R -->|wake| W[WriteReports:<br/>one at a time]
+  W -->|ingest| D[(inventory)]
+  W -->|failed| T[tried again later<br/>from the copy]
+```
+
 | Case | Answer to the job |
 |---|---|
-| taken | `200` |
-| a second copy, during or after the first | `409` at once, without reading the inventory |
+| stored | `202` |
+| a second copy, before, during or after the writing | `409` at once |
 | run closed meanwhile | `409` |
 | unreadable, or `domain` where `targets` was expected | `400`, and the run fails |
-| our own error | `500`, and the run stays `running` |
+| our own error while storing | `500`, and the run stays `running` |
 
 FastRecon retries on a 5xx, a 429 or a transport error, never on another 4xx.
 
-- **`NOWAIT` is the point.** Waiting would make a retry redo the ingestion once the lock is free.
-- **`timeOut` does wait on that lock.** A report being ingested when its deadline passes is kept, and the pass
-  blocks until it commits.
-- **The time to ingest is bounded by the job.** It hangs up after `runner.report_timeout`, or when FastRecon's
-  own delivery budget ends (10% of `fastrecon.timeout` by default, so 3 minutes for 30). The write is then
-  rolled back.
+- **`run.reported_at` is what keeps the run open**, and not the row of `run_report`. `TimeOutRuns` waits on the row of the
+  run and reads that row again: it would not see a row added elsewhere meanwhile.
+- **A job that posted its report can still be called failed**: FastRecon ends with a code for an incomplete scan.
+  `RunningJobs` and `watchJobs` leave a run with a report alone.
+- **The attempt is counted before it is made** (`ClaimReport`), so that a report that takes the process down is not tried
+  forever. A shutdown gives it back (`ReleaseReport`).
+- `NOWAIT` turns a copy away instead of having it wait behind the writing.
+- The run keeps its slot until its report is written: that is what slows the starts when the writing does not follow.
 
 ## Tests
 
@@ -152,7 +166,7 @@ FastRecon retries on a 5xx, a 429 or a transport error, never on another 4xx.
 | `runs_integration_test.go` | what a recon asks, writes, dates and announces; the helpers of the package's other files |
 | `queue_integration_test.go` | requeue on busy, why a recon is refused, the rules read at the start, a paused program, candidates first, the wait after failures, one ending per run, a shutdown, recovery |
 | `jobs_integration_test.go` | start, slots, a job refused or not recorded, tokens out of the log, the watch, restart, switch back to `serve`, deadline, a shutdown during a start or a stop |
-| `reports_integration_test.go` | the job routes: one ingestion per report, a copy during it, our own error then a retry, a report that cannot be used, the size limit, tokens, runs that are not a job's |
+| `reports_integration_test.go` | the job routes: a report stored then written once, copies, what cannot end a run whose report is here, our own error then another attempt, giving up, a shutdown during the writing, a report that cannot be used, the size limit, tokens, runs that are not a job's |
 | `runner_test.go` | the `serve` client: request, busy or failed, a report over the limit |
 | `scaleway_test.go`, `token_test.go` | request shape, states, a refused stop, definition check, arguments and redaction, token binding |
 

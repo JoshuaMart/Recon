@@ -57,10 +57,13 @@ Exclusions on a URL path or a network are applied when the report comes back.
 |---|---|
 | it resolves | active, with its ports and services |
 | the name exists without an address | active: a mail-only name is not dead |
-| it does not exist | a candidate, looked at again later |
+| it does not exist | nothing: it is counted in the run, as `nonexistent`. A host you already have is measured, and keeps its state |
 | only the zone's wildcard answers | a candidate: nothing proves the name exists |
 | it was not reached | a candidate, with nothing recorded |
 
+- **A name that does not exist is not kept.** Sources remember old certificates, by the hundred thousand on a large
+  perimeter, and each name kept would be probed for two weeks. One that comes back is found by the next recon, or by
+  its new certificate.
 - **A name missing from a report means nothing.** A source may have failed that day
   ([P1](principles.md#p1-absence-of-proof-is-not-proof-of-absence)). A recon never moves a known asset toward
   death.

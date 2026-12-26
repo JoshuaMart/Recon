@@ -36,13 +36,16 @@ func (s *Scheduler) Recover(ctx context.Context) error {
 	})
 }
 
-// fail ends a run that brought no report, with its message when it is a
+// fail ends a run that brought no report, or one that cannot be written, with its message when it is a
 // recon, in one transaction. A run already closed is left as it is.
 func (s *Scheduler) fail(ctx context.Context, r sqlcgen.Run, msg string) {
 	err := s.inTx(ctx, func(q *sqlcgen.Queries) error {
 		now := s.now()
 		n, err := q.FinishRun(ctx, sqlcgen.FinishRunParams{ID: r.ID, State: "failed", Now: now, Error: &msg})
-		if err != nil || n == 0 || r.Kind != kindRecon {
+		if err != nil || n == 0 {
+			return err
+		}
+		if err := q.DropReport(ctx, r.ID); err != nil || r.Kind != kindRecon {
 			return err
 		}
 		return s.reconEnded(ctx, q, r.ID, *r.WildcardID, "failed: "+msg, now)

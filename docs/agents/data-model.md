@@ -47,6 +47,9 @@ erDiagram
   run ||--o{ change : caused
 ```
 
+`run_report` holds the report of a job between its arrival and its writing, compressed. Its row goes with the end of the
+run ([Runs](runs.md#taking-a-report)).
+
 Outside the inventory: `untracked_scope` and `scope_sync` ([Scope](scope.md)), `ct_session` and `ct_apex`
 ([Certificate Transparency](ct.md)), `saved_search`, `notification` and `health_state`
 ([Notifications](notifications.md)), `render_state` ([Rendering](rendering.md)).

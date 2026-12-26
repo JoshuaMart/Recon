@@ -43,10 +43,12 @@ SELECT count(*)::int FROM run WHERE state = 'running' AND runner = $1;
 -- name: SetExternalID :exec
 UPDATE run SET external_id = $2 WHERE id = $1;
 
--- The jobs a remote runner is waited for: their state is read every minute.
+-- The jobs a remote runner is waited for: their state is read every minute. Not
+-- once the report is here: a job that ends with an error code after posting it is
+-- called failed by the platform.
 -- name: RunningJobs :many
 SELECT id, kind, wildcard_id, external_id FROM run
-WHERE state = 'running' AND runner = 'scaleway' AND external_id IS NOT NULL;
+WHERE state = 'running' AND runner = 'scaleway' AND external_id IS NOT NULL AND reported_at IS NULL;
 
 -- name: RequeueRun :exec
 UPDATE run SET state = 'queued', started_at = NULL, deadline = NULL WHERE id = $1 AND state = 'running';
@@ -57,9 +59,10 @@ SET state = sqlc.arg(state), finished_at = sqlc.arg(now)::timestamptz, error = s
     report_meta = sqlc.narg(report_meta)::jsonb, ingest = sqlc.narg(ingest)::jsonb
 WHERE id = sqlc.arg(id) AND state = 'running';
 
+-- A run whose report is here is only waiting to be written.
 -- name: TimeOutRuns :many
 UPDATE run SET state = 'timed_out', finished_at = sqlc.arg(now)::timestamptz, error = 'deadline passed'
-WHERE state = 'running' AND deadline < sqlc.arg(now)::timestamptz
+WHERE state = 'running' AND deadline < sqlc.arg(now)::timestamptz AND reported_at IS NULL
 RETURNING id, kind, wildcard_id, runner, external_id;
 
 -- Only serve's: a synchronous call does not survive its caller, a job does

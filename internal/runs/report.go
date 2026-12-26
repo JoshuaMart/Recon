@@ -108,7 +108,7 @@ func succeed(ctx context.Context, q *sqlcgen.Queries, id uuid.UUID, rep *ingest.
 	if n == 0 {
 		return fmt.Errorf("%w (timed out?), report dropped", ErrRunClosed)
 	}
-	return nil
+	return q.DropReport(ctx, id)
 }
 
 // reconFinished dates the wildcard and writes the recon's message.
