@@ -2,7 +2,7 @@
 	import { ago, dateTime } from '#lib/format.ts';
 	import type { Screenshot } from '#lib/types.ts';
 
-	let { shots, key, canRender }: { shots: Screenshot[]; key: string; canRender: boolean } = $props();
+	let { shots, key }: { shots: Screenshot[]; key: string } = $props();
 
 	let shown = $state(0);
 	const shot = $derived(shots[shown]);
@@ -14,18 +14,18 @@
 		<a href={shot.url} target="_blank" rel="noreferrer">
 			<img class="shot big" src={shot.url} alt="Screenshot of {key}, {dateTime(shot.taken_at)}" width={shot.width} height={shot.height} />
 		</a>
-		<p class="muted small">Taken {ago(shot.taken_at)} · {shot.width}×{shot.height}</p>
+		<div class="under">
+		<p class="muted small">Taken {ago(shot.taken_at)}</p>
 		{#if shots.length > 1}
 			<div class="earlier" role="group" aria-label="Distinct screenshots">
 				{#each shots as s, i (s.id)}
 					<button type="button" class="thumb" aria-pressed={i === shown} aria-label="Screenshot from {dateTime(s.taken_at)}" onclick={() => (shown = i)}>
-						<img class="shot" src={s.thumbnail_url} alt="" width="120" height="75" />
+						<img class="shot" src={s.thumbnail_url} alt="" width="80" height="50" />
 					</button>
 				{/each}
 			</div>
 		{/if}
-	{:else}
-		<p class="muted">No screenshot yet.{canRender ? ' Render now takes one.' : ''}</p>
+		</div>
 	{/if}
 </section>
 
@@ -33,7 +33,13 @@
 	.big {
 		width: 100%;
 		height: auto;
-		max-height: 640px;
+		max-height: 420px;
+	}
+	.under {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: space-between;
+		gap: 8px 16px;
 	}
 	.earlier {
 		display: flex;

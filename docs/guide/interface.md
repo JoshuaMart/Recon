@@ -94,14 +94,22 @@ whatever the table is sorted by.
 
 ## Asset
 
+The top says what it is: the status and title of the page, its state, its program. Under it, your triage.
+
 | Block | Shows |
 |---|---|
 | Screenshot | the latest, and the earlier ones that look different |
-| Technologies | name, version, and the proof behind each |
-| Timeline | every change, newest first |
-| Current state | addresses, HTTP answer, network owner, headers, cookies, next render and probe |
-| Pivots | favicon, scripts and cookies, with how many other assets share each. The ones that link nothing come last |
+| Current state | the HTTP answer, the addresses and who owns them. The answer to the browser and the one to the probe when they differ |
+| Under this asset | the services of a host, with their status and title |
+| Technologies | name, version, category and the first piece of evidence. A click on it opens the rest and the CPE |
+| Response headers | folded: the name and value of each, on the page the browser ended on |
+| Timeline | what moved in every change, newest first. **Show everything** gives a long one whole |
+| Pivots | favicon, scripts and cookies shared with a few other assets, and with how many. The ones that link nothing are folded |
+| In the page | the hosts and web sockets it opens, its cookies |
+| Checks | the last and next probe and render, and the failures in a row |
 | Why it is here | how it was found, step by step |
+
+What has no page, like a host or an SSH port, has no **Render now**, no technologies and no screenshot.
 
 **Render now** passes every other render. **Probe now** puts the host first in line for the next
 [verification](verification.md) run, so it does nothing while verification is off. When nothing is queued,

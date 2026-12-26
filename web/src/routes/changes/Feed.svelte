@@ -1,8 +1,9 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { byDay, parts, type Part } from '#lib/change.ts';
+	import { byDay, kindTone } from '#lib/change.ts';
 	import { ago, dateTime, displayKey, label } from '#lib/format.ts';
 	import type { Change } from '#lib/types.ts';
+	import Moved from '#lib/components/Moved.svelte';
 
 	let { changes, mark, more }: {
 		changes: Change[];
@@ -16,35 +17,7 @@
 
 	// Before the rest is a number: the asset has the whole story.
 	const mostChanges = 6;
-	const mostParts = 4;
-	const mostValues = 3;
-
-	const tone: Record<string, string> = {
-		new_asset: 'info',
-		lifecycle_changed: 'warn',
-		scope_changed: 'warn',
-		port_opened: 'ok',
-		tech_added: 'ok',
-		tech_version_changed: 'info'
-	};
 </script>
-
-{#snippet values(list: string[] | undefined, sign: string, word: string)}
-	{#if list?.length}
-		<span class={word} title={list.join('\n')}><span class="sr-only">{word}</span><span aria-hidden="true">{sign}</span>{list.slice(0, mostValues).join(', ')}{list.length > mostValues ? ` and ${list.length - mostValues} more` : ''}</span>
-	{/if}
-{/snippet}
-
-{#snippet part(p: Part)}
-	<span class="part">
-		{#if p.name}<span class="name">{p.name}</span>{/if}
-		{@render values(p.gone, '−', 'removed')}
-		{@render values(p.came, '+', 'added')}
-		{#if p.from !== undefined}<span class="from" class:removed={p.to === undefined} title={p.from}>{p.from}</span>{/if}
-		{#if p.from !== undefined && p.to !== undefined}<span class="arrow" aria-label="to">→</span>{/if}
-		{#if p.to !== undefined}<span class="to" title={p.to}>{p.to}</span>{/if}
-	</span>
-{/snippet}
 
 <div class="table-wrap">
 	{#each days as d (d.day)}
@@ -62,13 +35,9 @@
 						</div>
 						<ul class="changes">
 							{#each m.changes.slice(0, mostChanges) as c (c.id)}
-								{@const ps = parts(c)}
 								<li>
-									<span class="kind"><span class="badge {tone[c.kind] ?? ''}">{label(c.kind)}</span></span>
-									<span class="parts">
-										{#each ps.slice(0, mostParts) as p, i (i)}{@render part(p)}{/each}
-										{#if ps.length > mostParts}<span class="faint">and {ps.length - mostParts} more</span>{/if}
-									</span>
+									<span class="kind"><span class="badge {kindTone[c.kind] ?? ''}">{label(c.kind)}</span></span>
+									<Moved change={c} />
 								</li>
 							{/each}
 							{#if m.changes.length > mostChanges}
@@ -152,43 +121,6 @@
 	}
 	.changes li.faint {
 		display: block;
-	}
-	.parts {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 2px 18px;
-		min-width: 0;
-		padding-top: 1px;
-		font-size: 12px;
-	}
-	.part {
-		display: inline-flex;
-		flex-wrap: wrap;
-		gap: 0 7px;
-		max-width: 100%;
-		min-width: 0;
-		font-family: var(--mono);
-		color: var(--text-body);
-	}
-	.part > :not(.sr-only) {
-		max-width: 100%;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-	.name {
-		font-family: var(--sans);
-		color: var(--faint);
-	}
-	.from,
-	.arrow {
-		color: var(--muted);
-	}
-	.added {
-		color: var(--ok-text);
-	}
-	.removed {
-		color: var(--bad);
 	}
 	@media (hover: hover) {
 		.asset a:hover {

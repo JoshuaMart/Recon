@@ -104,3 +104,9 @@ export const displayKey = (kind: string, key: string) => (kind === 'service' ? k
 /** A due date: "due now" once it has passed, which a probe asked by hand always has. */
 export const due = (iso: string | null | undefined) =>
 	!iso ? '—' : new Date(iso).getTime() <= Date.now() ? 'due now' : ago(iso);
+
+/** What gave a technology away, one entry each: where it was read, and what was there. */
+export function evidence(proof: unknown): { from: string; value: string }[] {
+	if (!proof || typeof proof !== 'object') return [];
+	return Object.entries(proof).flatMap(([from, values]) => (Array.isArray(values) ? values : [values]).map((v) => ({ from: label(from), value: typeof v === 'string' ? v : JSON.stringify(v) })));
+}

@@ -16,19 +16,22 @@ export const changeKinds = [
 	'render_changed'
 ];
 
+/** The badge tone of a kind, where it says something. */
+export const kindTone: Record<string, string> = {
+	new_asset: 'info',
+	lifecycle_changed: 'warn',
+	scope_changed: 'warn',
+	port_opened: 'ok',
+	tech_added: 'ok',
+	tech_version_changed: 'info'
+};
+
 /** A value of the inventory, in one line. */
 export function show(v: unknown): string {
 	if (v === null || v === undefined) return '—';
 	if (typeof v === 'string') return v;
 	if (Array.isArray(v)) return v.length ? v.join(', ') : '—';
 	return JSON.stringify(v);
-}
-
-/** A change on the timeline of its asset: the values as they were recorded. */
-export function diff(c: { before: unknown; after: unknown }): string {
-	const exact = (v: unknown) => (v && typeof v === 'object' ? JSON.stringify(v) : show(v));
-	if (c.before == null) return exact(c.after);
-	return `${exact(c.before)} → ${exact(c.after)}`;
 }
 
 /** One thing that moved in a change: a value for another, or what left a list
@@ -57,6 +60,21 @@ export function parts(c: { kind: string; before: unknown; after: unknown }): Par
 		return [{ name: '', from: text(Object.values(before)[0]), to: text(Object.values(after)[0]) }];
 	}
 	return moved(before, after);
+}
+
+/** Before the rest of a change is a number. */
+export const mostParts = 4;
+export const mostValues = 3;
+// About what a line of the timeline holds.
+const lineLength = 100;
+
+/** Whether a value for another is too long to read on one line. */
+export const isLong = (p: Part) => (p.from?.length ?? 0) + (p.to?.length ?? 0) > lineLength;
+
+/** Whether the short form of a change leaves something out. */
+export function isCut(ps: Part[]): boolean {
+	const cut = (list: string[] = []) => list.length > mostValues || list.join(', ').length > lineLength;
+	return ps.length > mostParts || ps.some((p) => isLong(p) || cut(p.gone) || cut(p.came));
 }
 
 // What says the most of a change, first: the database gives keys in an order of
