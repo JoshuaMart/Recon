@@ -327,12 +327,14 @@ func (q *Queries) GetLayers(ctx context.Context, assetID uuid.UUID) ([]AssetLaye
 }
 
 const listChildServices = `-- name: ListChildServices :many
-SELECT a.id, a.port FROM asset a WHERE a.parent_asset_id = $1 AND a.kind = 'service'
+SELECT a.id, a.port, ac.lifecycle FROM asset a JOIN asset_current ac ON ac.asset_id = a.id
+WHERE a.parent_asset_id = $1 AND a.kind = 'service'
 `
 
 type ListChildServicesRow struct {
-	ID   uuid.UUID `json:"id"`
-	Port *int32    `json:"port"`
+	ID        uuid.UUID `json:"id"`
+	Port      *int32    `json:"port"`
+	Lifecycle string    `json:"lifecycle"`
 }
 
 func (q *Queries) ListChildServices(ctx context.Context, parentAssetID *uuid.UUID) ([]ListChildServicesRow, error) {
@@ -344,7 +346,7 @@ func (q *Queries) ListChildServices(ctx context.Context, parentAssetID *uuid.UUI
 	var items []ListChildServicesRow
 	for rows.Next() {
 		var i ListChildServicesRow
-		if err := rows.Scan(&i.ID, &i.Port); err != nil {
+		if err := rows.Scan(&i.ID, &i.Port, &i.Lifecycle); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

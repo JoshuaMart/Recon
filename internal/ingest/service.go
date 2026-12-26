@@ -12,27 +12,33 @@ import (
 	"github.com/JoshuaMart/recon/internal/store/sqlcgen"
 )
 
-// maxDerivedPorts bounds the services derived from one host. Beyond it the
-// host is a tarpit or an edge answering for everything: the tcp observation
-// keeps the full list, and nothing becomes an asset.
-const maxDerivedPorts = 24
+// maxTrustedPorts is how many ports a host may have open and still be believed
+// on each. Beyond it something in front accepts every connection, a firewall or
+// a proxy, and an open port is a service only if it answers over HTTP. The tcp
+// observation keeps the full list.
+const maxTrustedPorts = 12
 
 // services handles the ports of a host whose sweep ran: open ports become or
 // confirm services, and in a verification a known service whose port is gone
 // is measured as such.
 func (g *ingester) services(ctx context.Context, host hostSeen, ports []Port, tcp TCPData) error {
-	if len(tcp.OpenPorts) > maxDerivedPorts {
-		g.sum.TooManyPorts++
-		g.in.Log.WarnContext(ctx, "too many open ports, no service derived", "host", host.name, "open", len(tcp.OpenPorts))
-		return nil
-	}
 	answers := map[int]*HTTP{}
 	for _, p := range ports {
 		if p.State == "open" {
 			answers[p.Port] = p.HTTP
 		}
 	}
-	for _, port := range tcp.OpenPorts {
+	open := tcp.OpenPorts
+	if len(open) > maxTrustedPorts {
+		var err error
+		if open, err = g.trusted(ctx, host.id, open, answers); err != nil {
+			return err
+		}
+		g.sum.TooManyPorts++
+		g.in.Log.WarnContext(ctx, "too many open ports, the silent ones are not taken for services",
+			"host", host.name, "open", len(tcp.OpenPorts), "kept", len(open))
+	}
+	for _, port := range open {
 		if err := g.service(ctx, host, port, answers[port]); err != nil {
 			return err
 		}
@@ -41,6 +47,30 @@ func (g *ingester) services(ctx context.Context, host hostSeen, ports []Port, tc
 		return nil
 	}
 	return g.missing(ctx, host.id, tcp)
+}
+
+// trusted keeps, of the ports of a host that accepts everything, those that
+// answered over HTTP and those of a service already there: it is measured as on
+// any host, or it would stay active after its last answer. A dead one is left
+// out, since such an open port does not bring it back.
+func (g *ingester) trusted(ctx context.Context, hostID uuid.UUID, open []int, answers map[int]*HTTP) ([]int, error) {
+	known, err := g.w.Q.ListChildServices(ctx, &hostID)
+	if err != nil {
+		return nil, err
+	}
+	alive := map[int]bool{}
+	for _, s := range known {
+		if s.Port != nil && s.Lifecycle != lifecycle.Inactive && s.Lifecycle != lifecycle.Archived {
+			alive[int(*s.Port)] = true
+		}
+	}
+	var kept []int
+	for _, port := range open {
+		if answers[port] != nil || alive[port] {
+			kept = append(kept, port)
+		}
+	}
+	return kept, nil
 }
 
 // missing measures the known services whose port the sweep did not find open.

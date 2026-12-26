@@ -129,6 +129,18 @@ flowchart LR
   starts with the four only.
 - **What it misses**: a new host that listens on another port alone, and drops the rest.
 
+### Hosts open everywhere
+
+Some firewalls and proxies accept a connection on every port, whether or not a service is behind it.
+
+| Open ports on the host | What becomes a service |
+|---|---|
+| 12 or fewer | each open port |
+| more than 12 | only those that answer over HTTP |
+
+A site behind such a front is therefore kept, without a list of databases that are not there. The limit is fixed in the
+code.
+
 ## Manual entry
 
 A program's page takes up to 1000 hosts and URLs at once, and answers for each one: created, already known,

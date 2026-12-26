@@ -112,8 +112,8 @@ current time, it would wait behind it. `ScheduleFullNow` does not check for `arc
   of its curve, about 4 days, not 14.
 - **`Settle` takes no row lock.** A render and a report can settle the same service at once, each on the
   other's old counters. The next pass corrects it.
-- **More than 24 open ports** on a host means none of its services is measured in that pass, known ones
-  included.
+- **On a host open everywhere, an open port without HTTP revives nothing**: its dead service stays dead
+  ([Ingestion](ingestion.md#qualification)).
 
 ## Tests
 

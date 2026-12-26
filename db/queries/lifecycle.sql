@@ -120,7 +120,8 @@ RETURNING old.asset_id, old.program_id, old.lifecycle;
 SELECT a.id, a.first_seen, a.scope_status FROM asset a WHERE a.program_id = $1 AND a.kind = $2 AND a.key = $3;
 
 -- name: ListChildServices :many
-SELECT a.id, a.port FROM asset a WHERE a.parent_asset_id = $1 AND a.kind = 'service';
+SELECT a.id, a.port, ac.lifecycle FROM asset a JOIN asset_current ac ON ac.asset_id = a.id
+WHERE a.parent_asset_id = $1 AND a.kind = 'service';
 
 -- Probe now: the named host is due for full before every other date, so it
 -- goes first even behind a backlog, if it gets due dates at all (in scope, in

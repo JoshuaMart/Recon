@@ -4,8 +4,11 @@ package runs_test
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/JoshuaMart/recon/internal/ingest"
 )
@@ -132,59 +135,126 @@ func TestAClosedPortTakesItsServiceAlone(t *testing.T) {
 	}
 }
 
-// A tarpit answers on every port. Past 24 none becomes a service, or one host
-// would fill the inventory, and the known ones are not judged on such an answer.
-func TestTooManyOpenPortsDeriveNoService(t *testing.T) {
+// A firewall that accepts every connection has every port open. Past 12, only
+// what answers over HTTP becomes a service, or a site behind it is lost with the
+// ports that are not there.
+func TestAHostOpenEverywhereKeepsWhatAnswers(t *testing.T) {
+	w := &world{host: func(string) ingest.Host { return live() }}
+	f, c := verifyFixture(t, w)
+	serviceUp(t, f, c)
+	known := servicesOf(t, f)
+
+	w.answerWith(openPorts(13, 10000, 10001))
+	if s := fullPass(t, f, c); s.TooManyPorts != 1 || s.ServicesCreated != 2 {
+		t.Errorf("13 open ports, 2 answering: %+v, want 2 services", s)
+	}
+	for _, port := range []string{"10000", "10001"} {
+		if got := servicesOf(t, f)[port]; got != "active" {
+			t.Errorf("%s answers over HTTP and is %q", port, got)
+		}
+	}
+	if got := len(servicesOf(t, f)); got != len(known)+2 {
+		t.Errorf("%d services, want the %d known ones and 2 more", got, len(known))
+	}
+
+	w.answerWith(openPorts(12))
+	if s := fullPass(t, f, c); s.TooManyPorts != 0 || s.ServicesCreated != 10 {
+		t.Errorf("12 open ports, none answering: %+v, want the 10 new ones", s)
+	}
+}
+
+// A known service of such a host is measured as on any other, or it would stay
+// active long after its last answer. Dead, it does not come back for a port that
+// is open like all the others.
+func TestAHostOpenEverywhereStillMeasuresItsServices(t *testing.T) {
 	ctx := context.Background()
 	w := &world{host: func(string) ingest.Host { return live() }}
 	f, c := verifyFixture(t, w)
 	serviceUp(t, f, c)
-	services := func() (n int) {
-		t.Helper()
-		if err := f.st.Pool.QueryRow(ctx, `SELECT count(*) FROM asset WHERE kind = 'service' AND host = 'db.example.com'`).Scan(&n); err != nil {
-			t.Fatal(err)
-		}
-		return n
-	}
-	known := services()
-	open := func(n int) func(string) ingest.Host {
-		return func(string) ingest.Host {
-			h := live()
-			h.Scan, h.Ports = &ingest.Scan{Scanned: 100, Open: n, Refused: 100 - n}, nil
-			for p := range n {
-				h.Ports = append(h.Ports, ingest.Port{Port: 10000 + p, Protocol: "tcp", State: "open"})
-			}
+	silent := func(n int) func(string) ingest.Host {
+		return func(name string) ingest.Host {
+			h := openPorts(n - 2)(name)
+			h.Scan.Open = n
+			h.Ports = append(h.Ports, ingest.Port{Port: 5432, Protocol: "tcp", State: "open"}, ingest.Port{Port: 8080, Protocol: "tcp", State: "open"})
 			return h
 		}
 	}
-	full := func() ingest.Summary {
-		t.Helper()
-		if _, err := f.st.Pool.Exec(ctx, `UPDATE asset_current SET next_full_at = $1 WHERE key = 'db.example.com'`, c.now()); err != nil {
-			t.Fatal(err)
-		}
-		c.set(c.now().Add(time.Minute))
-		if err := f.sched.Pass(ctx); err != nil {
-			t.Fatal(err)
-		}
-		waitIdle(t, f)
-		r := lastVerification(t, f)
-		if r.Stage != "full" {
-			t.Fatalf("the last run is a %s, want a full", r.Stage)
-		}
-		return summary(t, r)
+
+	w.answerWith(silent(13))
+	fullPass(t, f, c)
+	var outcome string
+	if err := f.st.Pool.QueryRow(ctx, `SELECT o.outcome FROM observation o JOIN asset a ON a.id = o.asset_id
+		WHERE a.key = 'db.example.com:8080/tcp' AND o.layer = 'http' ORDER BY o.observed_at DESC, o.id DESC LIMIT 1`).Scan(&outcome); err != nil {
+		t.Fatal(err)
+	}
+	if outcome != "error" {
+		t.Errorf("8080 stopped answering and its last HTTP outcome is %s, want error", outcome)
 	}
 
-	w.answerWith(open(25))
-	if s := full(); s.TooManyPorts != 1 || s.ServicesCreated != 0 || services() != known {
-		t.Errorf("25 open ports: %+v, %d services, want the %d known ones", s, services(), known)
+	if _, err := f.st.Pool.Exec(ctx, `UPDATE asset_current SET lifecycle = 'archived' WHERE key = 'db.example.com:8080/tcp'`); err != nil {
+		t.Fatal(err)
 	}
-	if svc := serviceState(t, f); svc != "active" {
-		t.Errorf("8080, missing from 25 open ports, is %s: it was not to be measured", svc)
+	fullPass(t, f, c)
+	if svc := serviceState(t, f); svc != "archived" {
+		t.Errorf("13 ports open, none answering: the archived 8080 is %s", svc)
 	}
-	w.answerWith(open(24))
-	if s := full(); s.TooManyPorts != 0 || s.ServicesCreated != 24 {
-		t.Errorf("24 open ports: %+v, want 24 services", s)
+	w.answerWith(silent(12))
+	fullPass(t, f, c)
+	if svc := serviceState(t, f); svc != "candidate" {
+		t.Errorf("12 ports open: the archived 8080 is %s, want candidate", svc)
 	}
+}
+
+// openPorts is a host with n ports open from 10000 on. Only those listed answer
+// over HTTP.
+func openPorts(n int, answering ...int) func(string) ingest.Host {
+	return func(string) ingest.Host {
+		h := live()
+		h.Scan, h.Ports = &ingest.Scan{Scanned: 100, Open: n, Filtered: 100 - n}, nil
+		for p := 10000; p < 10000+n; p++ {
+			port := ingest.Port{Port: p, Protocol: "tcp", State: "open"}
+			if slices.Contains(answering, p) {
+				port.HTTP = &ingest.HTTP{Scheme: "https", StatusCode: 200}
+			}
+			h.Ports = append(h.Ports, port)
+		}
+		return h
+	}
+}
+
+// fullPass makes db.example.com due for a full, runs it and returns its counts.
+func fullPass(t *testing.T, f *fixture, c *manualClock) ingest.Summary {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := f.st.Pool.Exec(ctx, `UPDATE asset_current SET next_full_at = $1 WHERE key = 'db.example.com'`, c.now()); err != nil {
+		t.Fatal(err)
+	}
+	c.set(c.now().Add(time.Minute))
+	if err := f.sched.Pass(ctx); err != nil {
+		t.Fatal(err)
+	}
+	waitIdle(t, f)
+	r := lastVerification(t, f)
+	if r.Stage != "full" {
+		t.Fatalf("the last run is a %s, want a full", r.Stage)
+	}
+	return summary(t, r)
+}
+
+// servicesOf are the lifecycles of the services of db.example.com, by port.
+func servicesOf(t *testing.T, f *fixture) map[string]string {
+	t.Helper()
+	rows, err := f.st.Pool.Query(context.Background(),
+		`SELECT port::text, lifecycle FROM asset_current WHERE kind = 'service' AND host = 'db.example.com'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]string{}
+	var port, state string
+	if _, err := pgx.ForEachRow(rows, []any{&port, &state}, func() error { out[port] = state; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	return out
 }
 
 // A host that answers on nothing but a port found earlier would look silent, and
