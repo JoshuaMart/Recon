@@ -67,8 +67,8 @@ got.
 | no render yet, or the browser never got an answer from this service | the probe's |
 | the service sends to another host, or from HTTP to HTTPS | the redirect: the page is the other service's |
 
-The asset page gives both when they differ. That gap is often a filter against bots. `status:403 page_status:2xx`
-finds the sites that refuse the probe only.
+When the two differ, the lists give the probe's beside it, as in `200` `probe 403`, and the asset page details both.
+That gap is often a filter against bots. `status:403 page_status:2xx` finds the sites that refuse the probe only.
 
 ## Pacing and politeness
 

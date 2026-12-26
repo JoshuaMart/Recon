@@ -38,7 +38,7 @@
 				{#if r.final_url}<p class="mono final">→ {r.final_url}</p>{/if}
 			</div>
 			<div class="state">
-				<Status code={r.page_status} />
+				<Status code={r.page_status} probe={r.status_code} />
 				{#if r.lifecycle !== 'active'}<Lifecycle state={r.lifecycle} />{/if}
 			</div>
 			<div class="has">
@@ -78,7 +78,7 @@
 				<div class="card-body">
 					<div class="row-top">
 						<span class="mono key small">{key(r)}</span>
-						<Status code={r.page_status} />
+						<Status code={r.page_status} probe={r.status_code} />
 					</div>
 					<p class="title small">{r.page_title ?? ''}</p>
 				</div>
