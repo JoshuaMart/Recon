@@ -1,64 +1,90 @@
 <script lang="ts">
-	import { plural } from '#lib/format.ts';
+	import { count, plural } from '#lib/format.ts';
 	import { searchURL } from '#lib/links.ts';
 	import type { Pivot } from '#lib/types.ts';
 
 	let { pivots }: { pivots: Pivot[] } = $props();
+
+	const linking = $derived(pivots.filter((p) => !p.generic));
+	const generic = $derived(pivots.filter((p) => p.generic));
 </script>
 
-<section class="panel" aria-label="Pivots">
-	<h2>Pivots</h2>
-	<ul class="pivots">
-		{#each pivots as p (p.kind + p.value)}
-			<li class:generic={p.generic}>
-				<a href={searchURL(p.query)}>
-					<span class="muted kind">{p.kind}</span>
+{#snippet rows(list: Pivot[])}
+	<ul>
+		{#each list as p (p.kind + p.value)}
+			<li>
+				<a href={searchURL(p.query)} title={p.value}>
+					<span class="kind">{p.kind}</span>
 					<span class="mono val">{p.value}</span>
 				</a>
-				<span class="num muted">
-					{#if p.others === 0}only here{:else}{p.others} {plural(p.others, 'other')}, {p.programs} {plural(p.programs, 'program')}{/if}
+				<span class="num shared">
+					{#if p.others === 0}only here{:else}{count(p.others)} {plural(p.others, 'other')}{#if p.programs > 1}, {p.programs} programs{/if}{/if}
 				</span>
 			</li>
 		{/each}
 	</ul>
+{/snippet}
+
+<section class="panel" aria-label="Pivots">
+	<h2>Pivots</h2>
+	{#if linking.length}
+		{@render rows(linking)}
+	{:else}
+		<p class="muted small">Nothing here links it to a few other assets.</p>
+	{/if}
+	{#if generic.length}
+		<details>
+			<summary>{generic.length} that {generic.length === 1 ? 'links' : 'link'} nothing: everywhere, or only here</summary>
+			{@render rows(generic)}
+		</details>
+	{/if}
 </section>
 
 <style>
-	.pivots {
+	ul {
 		list-style: none;
 		margin: 0;
 		padding: 0;
 		display: flex;
 		flex-direction: column;
-		gap: 8px;
+		gap: 6px;
+		font-size: 12px;
 	}
-	.pivots li {
+	li {
 		display: flex;
-		flex-direction: column;
-		gap: 2px;
-		font-size: 13px;
+		justify-content: space-between;
+		gap: 12px;
 		min-width: 0;
 	}
-	.pivots a {
+	a {
 		display: flex;
 		gap: 8px;
+		min-width: 0;
 		text-decoration: none;
-		min-width: 0;
 	}
-	.pivots .kind {
+	.kind {
 		flex: none;
-		width: 52px;
+		width: 48px;
+		color: var(--muted);
 	}
-	.pivots .val {
+	.val {
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
-	.pivots .num {
-		font-size: 12px;
-		padding-left: 60px;
+	.shared {
+		flex: none;
+		color: var(--muted);
 	}
-	.pivots .generic {
-		opacity: 0.62;
+	summary {
+		cursor: pointer;
+		font-size: 12px;
+		color: var(--muted);
+	}
+	details ul {
+		margin-top: 10px;
+	}
+	details .val {
+		color: var(--text-body);
 	}
 </style>

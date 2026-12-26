@@ -1,12 +1,15 @@
 // @ts-nocheck: run by node --test, whose types are not a dependency.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { byDay, diff, lineageText, parts } from './change.ts';
+import { byDay, isCut, lineageText, parts } from './change.ts';
 
-test('the timeline gives the recorded values', () => {
-	assert.equal(diff({ before: null, after: 'active' }), 'active');
-	assert.equal(diff({ before: 'active', after: null }), 'active → —');
-	assert.equal(diff({ before: ['1.1.1.1'], after: { a: 1 } }), '["1.1.1.1"] → {"a":1}');
+test('a change says when its short form leaves something out', () => {
+	const values = (n) => Array.from({ length: n }, (_, i) => 'v' + i);
+	assert.equal(isCut([{ name: 'title', from: 'A', to: 'B' }, { name: 'scripts', gone: values(3), came: [] }]), false);
+	assert.equal(isCut(values(5).map((name) => ({ name, to: '1' }))), true);
+	assert.equal(isCut([{ name: 'scripts', gone: [], came: values(4) }]), true);
+	assert.equal(isCut([{ name: 'csp', from: 'x'.repeat(60), to: 'y'.repeat(60) }]), true);
+	assert.equal(isCut([{ name: 'scripts', gone: ['x'.repeat(120)], came: [] }]), true);
 });
 
 test('the feed gives what moved, not the whole observation', () => {

@@ -1,7 +1,7 @@
 // @ts-nocheck: run by node --test, whose types are not a dependency.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ago, bytes, count, daysSince, displayKey, duration, splitTech, statusTone } from './format.ts';
+import { ago, bytes, count, daysSince, displayKey, duration, evidence, splitTech, statusTone } from './format.ts';
 
 const now = Date.parse('2026-10-24T12:00:00Z');
 const before = (seconds: number) => new Date(now - seconds * 1000).toISOString();
@@ -57,4 +57,17 @@ test('only a service loses its protocol', () => {
 
 test('the tone of a status changes at its class', () => {
 	assert.deepEqual([null, 200, 299, 301, 404, 499, 500].map(statusTone), ['', 'ok', 'ok', 'info', 'warn', 'warn', 'bad']);
+});
+
+test('the evidence of a technology is one entry per proof', () => {
+	assert.deepEqual(evidence({ headers: ['server: nginx'], script_src: ['/a.js', '/b.js'] }), [
+		{ from: 'headers', value: 'server: nginx' },
+		{ from: 'script src', value: '/a.js' },
+		{ from: 'script src', value: '/b.js' }
+	]);
+	assert.deepEqual(evidence(null), []);
+	assert.deepEqual(evidence({ body: null, js: [{ a: 1 }] }), [
+		{ from: 'body', value: 'null' },
+		{ from: 'js', value: '{"a":1}' }
+	]);
 });

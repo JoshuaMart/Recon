@@ -71,7 +71,7 @@ The adapter and the rest of the SvelteKit configuration are in `vite.config.ts`:
 | `src/lib/query.ts` | splitting and editing a query as text, and what a filter holds in it |
 | `src/lib/filters.ts` | the filters of the search screen (facet, title, field) and of the feed |
 | `src/lib/params.ts`, `src/lib/sort.ts` | the filters of a list in the address; its rows sorted by a column |
-| `src/lib/change.ts` | what moved in a change (`parts`), the feed by day and asset (`byDay`), a lineage step as text, the kinds of change |
+| `src/lib/change.ts` | what moved in a change (`parts`), whether its short form leaves something out (`isCut`), the feed by day and asset (`byDay`), a lineage step as text, the kinds of change |
 | `src/lib/config.ts` | the groups of the Settings screen, a value in words and as written, what changed, finding a setting |
 | `src/lib/recon.ts` | queuing a recon and saying what came of it |
 | `src/lib/unseen.svelte.ts` | the one state shared between screens, the unseen count |
@@ -142,7 +142,12 @@ Build a term with `quote`, never by hand: a tag or a name with a space becomes t
   that what the filters hide is never scanned, and orders them by last recon itself, whatever the table is sorted by.
 - **A change holds the whole observation, before and after.** `parts` compares them key by key. It skips
   `technologies`, which have changes of their own, and compares the last hop of a `chain`, the page seen. It puts the telling keys first itself:
-  `jsonb` gives them back in an order of its own, and only the first four are shown.
+  `jsonb` gives them back in an order of its own, and only the first four are shown. `Moved.svelte` draws them for the
+  feed and the timeline, and the timeline alone can show them all (`full`).
+- **`last_checked_at` of the current state is written for hosts only.** `Checks.svelte` dates the last probe from the
+  layers, which every asset has. The layer of a render is `fingerprint`, shown as "render".
+- **`header_names` covers every hop, `headers` the last one only.** An empty value is a header whose value changes on
+  every request.
 - **Each filter in use costs one more facets request**, on the query without it: counted with its own values, it
   would not list the others it could also keep. Results do not wait for them.
 - **Opening an asset writes**: it marks it as seen, then refreshes the unseen count.
@@ -152,7 +157,7 @@ Build a term with `quote`, never by hand: a tag or a name with a space becomes t
 ## Tests
 
 `make ui-check` checks types and runs `src/lib/*.test.ts` with `node --test`, so with no dependency: how a
-query is cut, edited and corrected, what a filter reads and writes in it, that `quote` prints like the Go one, what moved in a change, the feed by day, how a list sorts, the settings no
+query is cut, edited and corrected, what a filter reads and writes in it, that `quote` prints like the Go one, what moved in a change and when it is cut, the feed by day, the evidence of a technology, how a list sorts, the settings no
 group names, how a setting is found, shown and compared with its default, Go durations, ages and sizes, the address of a search, and that the lists copied from the server
 follow it. A module tested there cannot import `api.ts`, which needs
 SvelteKit. The screens have no test. `internal/ui/ui_test.go` guards the fallback,

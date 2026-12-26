@@ -75,7 +75,7 @@
 		<textarea
 			id="note"
 			class="textarea"
-			rows="2"
+			rows="1"
 			placeholder="A note for later"
 			bind:value={note}
 			oninput={() => (noteSaved = false)}
@@ -119,13 +119,23 @@
 		font-size: 12px;
 	}
 	.note {
+		position: relative;
 		flex: 1 1 280px;
 		display: flex;
-		flex-direction: column;
-		gap: 2px;
 	}
+	.note .textarea {
+		flex: 1;
+		/* As tall as what is written, where the browser can. */
+		field-sizing: content;
+		min-height: 36px;
+		max-height: 240px;
+	}
+	/* In the padding of the panel: typing moves nothing. */
 	.saved {
+		position: absolute;
+		top: 100%;
+		right: 0;
 		font-size: 11px;
-		min-height: 16px;
+		line-height: 16px;
 	}
 </style>
