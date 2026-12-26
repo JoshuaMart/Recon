@@ -92,6 +92,7 @@ func Handler(d Deps) http.Handler {
 		authed("GET /api/search/facets", s.searchFacets)
 		authed("GET /api/search/fields", s.searchFields)
 		authed("GET /api/search/export", s.searchExport)
+		authed("GET /api/search/export/count", s.searchExportCount)
 		authed("GET /api/assets/{id}", s.getAsset)
 		authed("GET /api/assets/{id}/changes", s.assetChanges)
 		authed("PATCH /api/assets/{id}/triage", s.patchTriage)

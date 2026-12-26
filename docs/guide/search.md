@@ -218,6 +218,18 @@ An export stops at 100 000 assets, without saying so. It lists the matching asse
 view, the matching services are not folded into their host. In CSV, a cell that a spreadsheet would run as a formula
 starts with a `'`: titles are written by the targets.
 
+### Without the HTTP duplicates
+
+**Skip HTTP when HTTPS says the same**, in the **Export** menu, applies to the URLs and is on at first. The menu says
+how many are left.
+
+| The HTTP address | In the list |
+|---|---|
+| sends to HTTPS on the same host | left out |
+| gives the same status and title as HTTPS | left out |
+| answers something else, or sends to another host | kept |
+| has no HTTPS among the results | kept |
+
 ## Saved searches
 
 A query and its view (services or hosts) can be saved under a unique name. **Settings** renames it, deletes

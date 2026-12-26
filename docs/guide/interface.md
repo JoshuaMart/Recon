@@ -67,7 +67,7 @@ In Configuration:
 - **Saved searches** opens a saved one, or saves the current one under a name.
 - The whole search is in the address, so it can be bookmarked.
 - Export gives URLs, hosts, CSV or JSON lines, up to 100,000 rows. CSV and JSON list the matching assets one
-  by one, in the hosts view too.
+  by one, in the hosts view too. The URLs leave out the [HTTP duplicates](search.md#without-the-http-duplicates), unless told otherwise.
 
 ## Changes
 

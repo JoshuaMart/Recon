@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { api, message } from '#lib/api.ts';
-	import { qs } from '#lib/links.ts';
 	import type { SavedSearch } from '#lib/types.ts';
 	import Popover from '#lib/components/Popover.svelte';
 	import QueryInput from '#lib/components/QueryInput.svelte';
+	import ExportMenu from './ExportMenu.svelte';
 
 	let { q, view, nav }: { q: string; view: string; nav: (to: { q?: string; view?: string }) => void } = $props();
 
@@ -31,13 +31,6 @@
 	}
 
 	const savedMatch = $derived(saved.find((s) => s.query === q && s.view === view));
-	const exports = [
-		['urls', 'urls.txt', 'URLs'],
-		['hosts', 'hosts.txt', 'Hosts'],
-		['csv', 'results.csv', 'CSV'],
-		['json', 'results.ndjson', 'JSON lines']
-	];
-	const exportURL = (format: string) => '/api/search/export' + qs({ q, view, format });
 </script>
 
 <div class="query-row">
@@ -72,14 +65,10 @@
 				<a class="manage small" href="/settings?section=saved">Rename, delete or set alerts</a>
 			{/snippet}
 		</Popover>
-		<Popover label="Export" width={180}>
+		<Popover label="Export" width={280}>
 			{#snippet trigger()}Export{/snippet}
 			{#snippet children(close)}
-				<ul class="menu">
-					{#each exports as [format, file, name] (format)}
-						<li><a class="item" href={exportURL(format)} download={file} onclick={close}>{name}</a></li>
-					{/each}
-				</ul>
+				<ExportMenu {q} {view} {close} />
 			{/snippet}
 		</Popover>
 	</div>

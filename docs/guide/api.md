@@ -58,7 +58,8 @@ done
 | `GET /api/search` | `q`, `view`, `limit` (50, at most 500), `cursor` | `query` as understood, `view`, `rows`, `limit`, `next` |
 | `GET /api/search/facets` | `q`, `view` | `facets`: for each, its 20 most frequent values, with `count` and the `term` to add to the query |
 | `GET /api/search/fields` | | `fields` (name, kind, values, doc, example) and what `has` accepts |
-| `GET /api/search/export` | `q`, `view`, `format` | a stream, at most 100,000 rows |
+| `GET /api/search/export` | `q`, `view`, `format`, `omit` | a stream, at most 100,000 rows |
+| `GET /api/search/export/count` | `q`, `view`, `omit` | `urls`, the lines of that export of URLs, and `all`, without `omit` |
 
 | `view` | Rows |
 |---|---|
@@ -74,6 +75,9 @@ done
 | `hosts` | one name or address per line, without duplicates |
 
 `csv` and `json` list the matching assets themselves, also with `view=hosts`.
+
+`omit=twins` leaves out, in any format, the HTTP addresses that HTTPS replaces
+([which ones](search.md#without-the-http-duplicates)). Nothing is left out by default.
 
 ## Assets
 

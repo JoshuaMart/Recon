@@ -157,6 +157,25 @@ func TestExportFormats(t *testing.T) {
 	c.refused("GET", "/api/search/export?format=xml", "", 400, "bad_field")
 }
 
+// The count is the one of the file, whatever is left out of it.
+func TestExportLeavesOutWhatIsAsked(t *testing.T) {
+	c := newClient(t)
+	c.program("Acme", "http://app.acme.com/portal", "https://app.acme.com/portal", "https://app.acme.com/login")
+	for omit, want := range map[string]int{"": 3, "twins": 2} {
+		a := c.send("GET", "/api/search/export?format=urls&q=kind:url&omit="+omit, "")
+		if got := sortedLines(a.body); a.code != 200 || len(got) != want {
+			t.Errorf("omit=%s: %d %v, want %d lines", omit, a.code, got, want)
+		}
+		if n := c.get("/api/search/export/count?q=kind:url&omit=" + omit); n["urls"] != float64(want) || n["all"] != float64(3) {
+			t.Errorf("omit=%s: counted %v, want %d of 3", omit, n, want)
+		}
+	}
+	for _, path := range []string{"/api/search/export", "/api/search/export/count"} {
+		c.refused("GET", path+"?omit=garbage", "", 400, "bad_field")
+		c.refused("GET", path+"?q=techs:nginx", "", 400, "unknown_field")
+	}
+}
+
 func sortedLines(s string) []string {
 	l := strings.Split(strings.TrimSuffix(s, "\n"), "\n")
 	slices.Sort(l)
