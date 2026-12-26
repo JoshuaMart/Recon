@@ -138,8 +138,8 @@ func TestAReportSurvivesItsBadHosts(t *testing.T) {
 	if r.State != "succeeded" {
 		t.Fatalf("run = %s: %s", r.State, *r.Error)
 	}
-	if s := summary(t, r); s.Invalid != 1 || s.AssetsCreated != 5 {
-		t.Errorf("summary = %+v, want 1 invalid and 5 hosts", s)
+	if s := summary(t, r); s.Invalid != 1 || s.AssetsCreated != 4 {
+		t.Errorf("summary = %+v, want 1 invalid and 4 hosts", s)
 	}
 	if db := current(t, f.st, f.program.ID, "fqdn", "db.example.com"); db.TcpState != nil {
 		t.Errorf("db was read twice: tcp %s from its second copy", *db.TcpState)
@@ -151,7 +151,7 @@ func TestAReportSurvivesItsBadHosts(t *testing.T) {
 func TestEveryHostOfAReconGetsAFirstDate(t *testing.T) {
 	f := setup(t, readFixture(t))
 	f.recon(t)
-	for _, key := range []string{"api.example.com", "db.example.com", "old.example.com", "mx.example.com", "slow.example.com"} {
+	for _, key := range []string{"api.example.com", "db.example.com", "mx.example.com", "slow.example.com"} {
 		if cur := current(t, f.st, f.program.ID, "fqdn", key); cur.NextResolveAt == nil {
 			t.Errorf("%s (%s) has no resolve date", key, cur.Lifecycle)
 		}
@@ -163,8 +163,9 @@ func TestEveryHostOfAReconGetsAFirstDate(t *testing.T) {
 func TestAReconSightsWhatAnswers(t *testing.T) {
 	ctx := context.Background()
 	f := setup(t, readFixture(t))
+	f.hold(t, "old.example.com")
 	f.recon(t)
-	first := current(t, f.st, f.program.ID, "fqdn", "old.example.com").LastSeen
+	first := current(t, f.st, f.program.ID, "fqdn", "slow.example.com").LastSeen
 	f.recon(t)
 	for _, tc := range []struct {
 		kind, key string

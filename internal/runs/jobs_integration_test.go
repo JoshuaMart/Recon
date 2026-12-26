@@ -275,7 +275,7 @@ func TestAJobThatSucceededWaitsForItsReport(t *testing.T) {
 	if r := w.f.run(t, id); r.State != "running" {
 		t.Fatalf("run = %s before its report", r.State)
 	}
-	if code, body := w.post(t, args, readFixture(t)); code != 200 {
+	if code, body := w.post(t, args, readFixture(t)); code != 202 {
 		t.Errorf("its report = %d %s", code, body)
 	}
 }

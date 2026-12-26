@@ -67,3 +67,7 @@ SELECT id, kind, key, host, port, scope_status FROM asset WHERE program_id = $1 
 -- name: SetAssetScope :exec
 WITH a AS (UPDATE asset SET scope_status = $2 WHERE asset.id = $1 RETURNING asset.id)
 UPDATE asset_current SET scope_status = $2 WHERE asset_id = $1;
+
+-- Which of these host names a program holds.
+-- name: KnownHosts :many
+SELECT key FROM asset WHERE program_id = $1 AND kind = 'fqdn' AND key = ANY(sqlc.arg(names)::text[]);

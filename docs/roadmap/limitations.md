@@ -38,10 +38,11 @@ What to know before trusting an answer. These are accepted as they are; what sho
 |---|---|
 | One FastRecon, one run at a time | a fresh name waits for the recon in progress. [Scaleway](../guide/runs.md) avoids it |
 | A run cannot be cancelled | it ends, or reaches its deadline |
-| A job's report must be taken in about 3 minutes | FastRecon gives up after a tenth of its budget: a very large report may never get in |
+| A job's report over 64 MB is refused | its scan is lost: split the perimeter |
+| Reports are written one at a time | a very large one delays the others by a few minutes |
 | A slow Scaleway API delays the whole queue | its calls are made one after the other, between two starts |
 | A job started just before a crash may be unknown to Recon | it can be neither watched nor stopped. Its report is still taken |
-| Two reports at once can deadlock | same program, shared addresses, or a report and a sync: PostgreSQL drops one, nothing retries it |
+| Two reports at once can deadlock | same program, shared addresses, or a report and a sync: PostgreSQL drops one. The report of a job is tried again, not that of a run on `serve` |
 
 ## Verification and rendering
 

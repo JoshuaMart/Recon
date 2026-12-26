@@ -149,9 +149,9 @@ func TestWildcardAnswersDoNotPromote(t *testing.T) {
 	}}
 	f, c := verifyFixture(t, w)
 	ctx := context.Background()
-	// old.example.com is a candidate from the recon; follow it instead.
+	// slow.example.com is a candidate from the recon; follow it instead.
 	if _, err := f.st.Pool.Exec(ctx, `UPDATE asset_current SET next_resolve_at = NULL, next_full_at = NULL;
-		UPDATE asset_current SET next_resolve_at = '2026-10-02T00:00:00Z' WHERE key = 'old.example.com'`); err != nil {
+		UPDATE asset_current SET next_resolve_at = '2026-10-02T00:00:00Z' WHERE key = 'slow.example.com'`); err != nil {
 		t.Fatal(err)
 	}
 	c.set(time.Date(2026, 10, 2, 0, 1, 0, 0, time.UTC))
@@ -159,7 +159,7 @@ func TestWildcardAnswersDoNotPromote(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitIdle(t, f)
-	if got := current(t, f.st, f.program.ID, "fqdn", "old.example.com"); got.Lifecycle != "candidate" || *got.DnsState != "wildcard" {
+	if got := current(t, f.st, f.program.ID, "fqdn", "slow.example.com"); got.Lifecycle != "candidate" || *got.DnsState != "wildcard" {
 		t.Errorf("a wildcard answer promoted the candidate: %s / %v", got.Lifecycle, *got.DnsState)
 	}
 }

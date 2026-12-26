@@ -10,7 +10,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"github.com/JoshuaMart/recon/internal/ingest"
 	"github.com/JoshuaMart/recon/internal/store/sqlcgen"
 )
 
@@ -131,6 +130,9 @@ func (s *Scheduler) watchJobs(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		if r.ReportedAt != nil {
+			continue // posted between the list and the job's end
+		}
 		s.fail(ctx, r, msg)
 		s.Log.WarnContext(ctx, "job failed", "run", j.ID, "job", *j.ExternalID, "reason", msg)
 	}
@@ -177,33 +179,4 @@ func (s *Scheduler) Targets(ctx context.Context, id uuid.UUID) ([]string, error)
 		return nil, ErrNotARun // a recon enumerates, it has no list
 	}
 	return r.Targets, nil
-}
-
-// Deliver ingests the report a job posted. A report Recon cannot read fails
-// the run and answers ErrBadReport: FastRecon does not retry a refusal, and a
-// retry would carry the same document.
-func (s *Scheduler) Deliver(ctx context.Context, id uuid.UUID, raw []byte) (ingest.Summary, error) {
-	r, err := s.jobRun(ctx, id)
-	if err != nil {
-		return ingest.Summary{}, err
-	}
-	apex := ""
-	if r.WildcardID != nil {
-		w, err := s.Store.Q.GetWildcard(ctx, *r.WildcardID)
-		if err != nil {
-			return ingest.Summary{}, err
-		}
-		apex = w.Apex
-	}
-	sum, err := s.ingest(ctx, r, apex, raw)
-	if errors.Is(err, ErrBadReport) {
-		s.fail(ctx, r, err.Error())
-	}
-	if err != nil {
-		// ErrRunClosed included: timed out while the report was read, the
-		// same answer as a second copy.
-		return ingest.Summary{}, err
-	}
-	s.Log.InfoContext(ctx, "job report ingested", "run", id, "summary", sum)
-	return sum, nil
 }

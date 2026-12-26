@@ -43,28 +43,184 @@ func (w *jobWorld) assets(t *testing.T) int {
 	return len(assets)
 }
 
-func TestAJobsReportIsIngestedOnce(t *testing.T) {
+// write writes the next report received, as the loop does.
+func (w *jobWorld) write(t *testing.T) bool {
+	t.Helper()
+	wrote, err := w.f.sched.WriteReport(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return wrote
+}
+
+// inbox counts the reports waiting to be written.
+func (w *jobWorld) inbox(t *testing.T) (n int) {
+	t.Helper()
+	if err := w.f.st.Pool.QueryRow(context.Background(), `SELECT count(*) FROM run_report`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// The job is answered before anything is written: it hangs up after a few
+// minutes, and a large perimeter takes longer.
+func TestAJobsReportIsTakenThenWrittenOnce(t *testing.T) {
 	w := jobSetup(t)
 	id, args := w.recon(t)
-	code, body := w.post(t, args, readFixture(t))
-	if code != 200 || !strings.Contains(body, `"services_created":3`) {
+	if code, body := w.post(t, args, readFixture(t)); code != 202 {
 		t.Fatalf("report = %d %s", code, body)
 	}
-	if r := w.f.run(t, id); r.State != "succeeded" {
-		t.Fatalf("run = %s", r.State)
+	if r := w.f.run(t, id); r.State != "running" || w.assets(t) != 0 || w.inbox(t) != 1 {
+		t.Fatalf("run = %s, %d assets, %d reports waiting; want it taken and not written", r.State, w.assets(t), w.inbox(t))
 	}
 	// FastRecon retries a delivery whose answer it did not get.
 	if code, _ := w.post(t, args, readFixture(t)); code != 409 {
-		t.Errorf("a second copy = %d, want 409", code)
+		t.Errorf("a second copy before the writing = %d, want 409", code)
+	}
+	if !w.write(t) {
+		t.Fatal("nothing was written")
+	}
+	if r := w.f.run(t, id); r.State != "succeeded" || summary(t, r).ServicesCreated != 3 || w.inbox(t) != 0 {
+		t.Fatalf("run = %s %s, %d reports left", r.State, r.Ingest, w.inbox(t))
+	}
+	if code, _ := w.post(t, args, readFixture(t)); code != 409 {
+		t.Errorf("a second copy after it = %d, want 409", code)
+	}
+	if w.write(t) {
+		t.Error("the report was written twice")
 	}
 	if got := w.f.titles(t); len(got) != 1 || !strings.Contains(got[0], "finished") {
 		t.Errorf("messages = %v, want one", got)
 	}
 }
 
-// A copy posted while the first is being ingested is turned away at once,
-// not ingested a second time.
-func TestACopyDuringIngestionIsTurnedAway(t *testing.T) {
+// The loop is woken by the report, not by its next tick, an hour away here.
+func TestAReportWakesItsWriting(t *testing.T) {
+	w := jobSetup(t)
+	id, args := w.recon(t)
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); w.f.sched.WriteReports(ctx) }()
+	defer func() { stop(); <-done }()
+	time.Sleep(50 * time.Millisecond) // the first look, on an empty inbox
+	if code, _ := w.post(t, args, readFixture(t)); code != 202 {
+		t.Fatalf("report = %d", code)
+	}
+	eventually(t, "the report written", func() bool { return w.f.run(t, id).State == "succeeded" })
+}
+
+// Once its report is here, a run waits for us alone: neither its deadline nor
+// what the platform says of the job ends it. An incomplete scan posts its report,
+// then ends with an error code.
+func TestARunWhoseReportIsHereIsNotEnded(t *testing.T) {
+	w := jobSetup(t)
+	id, args := w.recon(t)
+	if code, _ := w.post(t, args, readFixture(t)); code != 202 {
+		t.Fatalf("report = %d", code)
+	}
+	code := 2
+	w.jobs.set("job-a", runs.JobState{Ended: true, Failed: true, Reason: "failed", ExitCode: &code})
+	w.later(2 * time.Minute)
+	w.f.pass(t)
+	w.later(time.Hour)
+	w.f.pass(t)
+	if r := w.f.run(t, id); r.State != "running" {
+		t.Fatalf("run = %s %v with its report waiting", r.State, r.Error)
+	}
+	w.write(t)
+	if r := w.f.run(t, id); r.State != "succeeded" {
+		t.Errorf("run = %s", r.State)
+	}
+}
+
+// A fault of ours must lose nothing, neither the run nor half a report: the
+// scan is not done again.
+func TestAReportWeFailToWriteIsTriedAgain(t *testing.T) {
+	w := jobSetup(t)
+	id, args := w.recon(t)
+	if code, _ := w.post(t, args, readFixture(t)); code != 202 {
+		t.Fatalf("report = %d", code)
+	}
+	// The services come last: the hosts are written by then.
+	w.f.exec(t, `ALTER TABLE asset ADD CONSTRAINT broken CHECK (kind <> 'service')`)
+	w.write(t)
+	if r := w.f.run(t, id); r.State != "running" || w.assets(t) != 0 || w.inbox(t) != 1 {
+		t.Fatalf("run = %s, %d assets, %d reports; want it running, nothing written, the report kept", r.State, w.assets(t), w.inbox(t))
+	}
+	if w.write(t) {
+		t.Error("tried again at once")
+	}
+	w.f.exec(t, `ALTER TABLE asset DROP CONSTRAINT broken`)
+	w.later(time.Minute)
+	w.write(t)
+	if r := w.f.run(t, id); r.State != "succeeded" || summary(t, r).ServicesCreated != 3 || len(w.f.titles(t)) != 1 {
+		t.Errorf("run = %s, messages %v", r.State, w.f.titles(t))
+	}
+}
+
+// Its wildcard and its slot cannot wait for a report that never goes in.
+func TestAReportThatNeverGoesInFailsItsRun(t *testing.T) {
+	w := jobSetup(t)
+	id, args := w.recon(t)
+	if code, _ := w.post(t, args, readFixture(t)); code != 202 {
+		t.Fatalf("report = %d", code)
+	}
+	w.f.exec(t, `ALTER TABLE asset ADD CONSTRAINT broken CHECK (kind <> 'service')`)
+	for n := 1; n <= 5; n++ {
+		if r := w.f.run(t, id); r.State != "running" {
+			t.Fatalf("run = %s before attempt %d", r.State, n)
+		}
+		if !w.write(t) {
+			t.Fatalf("attempt %d was not due", n)
+		}
+		w.later(16 * time.Minute)
+	}
+	if r := w.f.run(t, id); r.State != "failed" || !strings.Contains(*r.Error, "could not be written") || w.inbox(t) != 0 {
+		t.Errorf("run = %s %v, %d reports left", r.State, r.Error, w.inbox(t))
+	}
+	if got := w.f.titles(t); len(got) != 1 || !strings.Contains(got[0], "failed") {
+		t.Errorf("messages = %v", got)
+	}
+}
+
+// Restarted during a long writing, Recon starts it over: it is no failure of
+// the report, and five restarts must not cost the scan.
+func TestAShutdownDuringTheWritingDoesNotCount(t *testing.T) {
+	ctx := context.Background()
+	w := jobSetup(t)
+	id, args := w.recon(t)
+	if code, _ := w.post(t, args, readFixture(t)); code != 202 {
+		t.Fatalf("report = %d", code)
+	}
+	tx, err := w.f.st.Pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The writing waits behind this lock, until the shutdown.
+	if _, err := tx.Exec(ctx, `LOCK TABLE asset IN EXCLUSIVE MODE`); err != nil {
+		t.Fatal(err)
+	}
+	stopping, stop := context.WithCancel(ctx)
+	time.AfterFunc(300*time.Millisecond, stop)
+	if _, err := w.f.sched.WriteReport(stopping); err != nil {
+		t.Fatalf("a writing cut short: %v", err)
+	}
+	_ = tx.Rollback(ctx)
+	var attempts int
+	if err := w.f.st.Pool.QueryRow(ctx, `SELECT attempts FROM run_report`).Scan(&attempts); err != nil || attempts != 0 {
+		t.Errorf("attempts = %d, %v; want none counted", attempts, err)
+	}
+	if !w.write(t) {
+		t.Error("not due at the restart")
+	}
+	if r := w.f.run(t, id); r.State != "succeeded" {
+		t.Errorf("run = %s", r.State)
+	}
+}
+
+// A copy posted while the first is being written is turned away at once: it
+// must not wait behind it.
+func TestACopyDuringTheWritingIsTurnedAway(t *testing.T) {
 	ctx := context.Background()
 	w := jobSetup(t)
 	id, args := w.recon(t)
@@ -73,39 +229,13 @@ func TestACopyDuringIngestionIsTurnedAway(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	// The first copy's transaction, holding the run.
+	// The transaction of the writing, holding the run.
 	if _, err := tx.Exec(ctx, `SELECT 1 FROM run WHERE id = $1 FOR UPDATE`, id); err != nil {
 		t.Fatal(err)
 	}
 	// do gives up on a copy that waits for the lock.
 	if code, _ := w.post(t, args, readFixture(t)); code != 409 {
-		t.Fatalf("a copy during ingestion = %d, want 409", code)
-	}
-	_ = tx.Rollback(ctx)
-	if code, _ := w.post(t, args, readFixture(t)); code != 200 {
-		t.Fatalf("the report once the run is free = %d", code)
-	}
-}
-
-// FastRecon posts again on a 5xx: a fault of ours must lose nothing, neither
-// the run nor half a report.
-func TestAReportWeFailToWriteIsTakenOnRetry(t *testing.T) {
-	w := jobSetup(t)
-	id, args := w.recon(t)
-	// The services come last: the hosts are written by then.
-	w.f.exec(t, `ALTER TABLE asset ADD CONSTRAINT broken CHECK (kind <> 'service')`)
-	if code, body := w.post(t, args, readFixture(t)); code != 500 {
-		t.Fatalf("a report that cannot be written = %d %s, want 500", code, body)
-	}
-	if r := w.f.run(t, id); r.State != "running" || w.assets(t) != 0 {
-		t.Fatalf("run = %s, %d assets kept; want it running, nothing written", r.State, w.assets(t))
-	}
-	w.f.exec(t, `ALTER TABLE asset DROP CONSTRAINT broken`)
-	if code, body := w.post(t, args, readFixture(t)); code != 200 || !strings.Contains(body, `"services_created":3`) {
-		t.Fatalf("the same report again = %d %s", code, body)
-	}
-	if r := w.f.run(t, id); r.State != "succeeded" || len(w.f.titles(t)) != 1 {
-		t.Errorf("run = %s, messages %v", r.State, w.f.titles(t))
+		t.Fatalf("a copy during the writing = %d, want 409", code)
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/JoshuaMart/recon/internal/canon"
 	"github.com/JoshuaMart/recon/internal/enrich"
 	"github.com/JoshuaMart/recon/internal/inventory"
 	"github.com/JoshuaMart/recon/internal/lifecycle"
@@ -21,12 +22,15 @@ type Summary struct {
 	OutsidePerimeter int `json:"outside_perimeter"`
 	Invalid          int `json:"invalid"`
 	NotReached       int `json:"not_reached"`
-	AssetsCreated    int `json:"assets_created"`
-	ServicesCreated  int `json:"services_created"`
-	Promoted         int `json:"promoted"`
-	Transitions      int `json:"transitions"`
-	ObsSubmitted     int `json:"observations_submitted"`
-	ObsWritten       int `json:"observations_written"`
+	// Nonexistent counts the names a recon enumerated that do not exist and that
+	// the inventory did not hold: they are not kept.
+	Nonexistent     int `json:"nonexistent"`
+	AssetsCreated   int `json:"assets_created"`
+	ServicesCreated int `json:"services_created"`
+	Promoted        int `json:"promoted"`
+	Transitions     int `json:"transitions"`
+	ObsSubmitted    int `json:"observations_submitted"`
+	ObsWritten      int `json:"observations_written"`
 	// DedupRate is the share of submitted observations that only confirmed the
 	// previous one. Expected above 0.9 on a repeated run.
 	DedupRate    float64 `json:"dedup_rate"`
@@ -68,6 +72,8 @@ type ingester struct {
 	// targets are a verification's hosts, nil for a recon.
 	targets map[string]bool
 	seen    map[string]bool
+	// held are the dead names of a recon the inventory already has.
+	held map[string]bool
 }
 
 // Ingest writes a report into the inventory, inside q's transaction.
@@ -101,6 +107,9 @@ func Ingest(ctx context.Context, q *sqlcgen.Queries, in Input) (Summary, error) 
 			g.sum.SourcesFailing++
 		}
 	}
+	if err := g.holdDead(ctx); err != nil {
+		return Summary{}, err
+	}
 	for _, h := range in.Report.Hosts {
 		if err := g.host(ctx, h); err != nil {
 			return Summary{}, fmt.Errorf("host %q: %w", h.Host, err)
@@ -118,6 +127,32 @@ func Ingest(ctx context.Context, q *sqlcgen.Queries, in Input) (Summary, error) 
 		g.sum.DedupRate = float64(g.sum.ObsSubmitted-g.sum.ObsWritten) / float64(g.sum.ObsSubmitted)
 	}
 	return g.sum, nil
+}
+
+// holdDead reads which of the names a recon found dead are in the inventory, in
+// one query: old certificates list them by the hundred thousand.
+func (g *ingester) holdDead(ctx context.Context) error {
+	if g.in.verify() {
+		return nil
+	}
+	var names []string
+	for _, h := range g.in.Report.Hosts {
+		if h.Status != "dead" {
+			continue
+		}
+		if name, err := canon.FQDN(h.Host); err == nil {
+			names = append(names, name)
+		}
+	}
+	known, err := g.w.Q.KnownHosts(ctx, sqlcgen.KnownHostsParams{ProgramID: g.in.Run.ProgramID, Names: names})
+	if err != nil {
+		return err
+	}
+	g.held = make(map[string]bool, len(known))
+	for _, k := range known {
+		g.held[k] = true
+	}
+	return nil
 }
 
 // unlisted settles the targets the report does not mention at all (a truncated

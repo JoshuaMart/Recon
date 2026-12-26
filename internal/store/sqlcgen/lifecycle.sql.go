@@ -177,7 +177,7 @@ const enqueueVerification = `-- name: EnqueueVerification :one
 INSERT INTO run (program_id, kind, stage, targets, trigger, queued_at)
 VALUES ($1, 'verification', $2, $3::text[], 'schedule', $4::timestamptz)
 ON CONFLICT (kind) WHERE kind = 'verification' AND state IN ('queued', 'running') DO NOTHING
-RETURNING id, program_id, kind, stage, wildcard_id, state, trigger, queued_at, started_at, finished_at, deadline, error, report_meta, ingest, targets, runner, external_id
+RETURNING id, program_id, kind, stage, wildcard_id, state, trigger, queued_at, started_at, finished_at, deadline, error, report_meta, ingest, targets, runner, external_id, reported_at
 `
 
 type EnqueueVerificationParams struct {
@@ -213,6 +213,7 @@ func (q *Queries) EnqueueVerification(ctx context.Context, arg EnqueueVerificati
 		&i.Targets,
 		&i.Runner,
 		&i.ExternalID,
+		&i.ReportedAt,
 	)
 	return i, err
 }

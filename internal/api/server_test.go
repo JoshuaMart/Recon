@@ -14,7 +14,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/JoshuaMart/recon/internal/ingest"
 	"github.com/JoshuaMart/recon/internal/runs"
 	"github.com/JoshuaMart/recon/internal/scope"
 )
@@ -33,9 +32,7 @@ func (f fakeSync) Run(context.Context) (scope.Summary, error) { return f.sum, f.
 type noJobs struct{}
 
 func (noJobs) Targets(context.Context, uuid.UUID) ([]string, error) { return nil, nil }
-func (noJobs) Deliver(context.Context, uuid.UUID, []byte) (ingest.Summary, error) {
-	return ingest.Summary{}, nil
-}
+func (noJobs) Receive(context.Context, uuid.UUID, []byte) error     { return nil }
 
 const uiPage = "<!doctype html>"
 

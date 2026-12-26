@@ -51,6 +51,8 @@ obtained. Only `fail` can lead to a death.
 | tcp | a port open | every port refused | timeouts, or nothing known |
 | http | an answer | a dead origin page, or a known port refused by a clean sweep | port open without HTTP, port not seen |
 
+- **A recon drops a name that is `fail` and unknown** (`holdDead`, `Nonexistent`): it writes nothing of it. Known, the
+  name is observed as any other. From a degraded run it is `error`, so it is kept.
 - A host listed as `discovered` without a reason was not reached. Nothing is observed. In a verification its
   date still moves, as for a target missing from the report, or it would be due again at once.
 - "Name without address" is `ok`: a recon makes such a host `active`, not a candidate.
@@ -107,7 +109,7 @@ end of the run, the wildcard's date, the notification. An error on one host drop
 - There is no lock on the program. `Ingest` reads the rules again at its end, and classifies the program again
   when they moved ([Scope](scope.md)).
 - Rows are locked in report order. Two reports of one program that share addresses, or a report and a sync, can
-  deadlock. PostgreSQL then aborts one of them, and nothing retries it.
+  deadlock. PostgreSQL then aborts one of them: the report of a job is written again later, that of a run on `serve` is lost.
 
 A recon never counts a failure and never moves an asset toward a death: `Settle` takes `Verify: false`
 ([P1](../guide/principles.md#p1-absence-of-proof-is-not-proof-of-absence)).
@@ -158,7 +160,7 @@ sorted order, so the choice is stable.
 | `internal/inventory/inventory_integration_test.go` | `asset` and `asset_current` agree after each write, two writers of one asset, what moves `last_changed` |
 | `internal/inventory/mentions_integration_test.go` | which names are declared, for which program, nothing from an exclusion, a pause, a closed rule or an archived asset |
 | `internal/inventory/declare_integration_test.go` | the lineage of a declared URL, addresses, a bad entry writes nothing |
-| `internal/runs/runs_integration_test.go` | an identical or noisy report writes nothing, changes, degraded runs |
+| `internal/runs/runs_integration_test.go` | an identical or noisy report writes nothing, changes, degraded runs, names that do not exist |
 | `internal/runs/ingestion_integration_test.go` | a NUL, a garbled or repeated host, a recon that measures no absence and takes no service down, first dates, sightings, only a new answer is rendered, a rule written meanwhile |
 | `internal/runs/verification_integration_test.go` | targets only, a resolve keeps the CDN |
 | `internal/runs/verification_ports_integration_test.go` | unswept and unseen ports, a port closed on a healthy host, more than 24 open ports |

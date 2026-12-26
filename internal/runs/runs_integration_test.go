@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/JoshuaMart/recon/internal/ingest"
+	"github.com/JoshuaMart/recon/internal/inventory"
 	"github.com/JoshuaMart/recon/internal/runs"
 	"github.com/JoshuaMart/recon/internal/scope"
 	"github.com/JoshuaMart/recon/internal/store"
@@ -202,17 +203,14 @@ func TestReconFillsTheInventory(t *testing.T) {
 	if s.OutsidePerimeter != 1 || s.NotReached != 1 || s.ServicesCreated != 3 {
 		t.Errorf("summary = %+v", s)
 	}
-	// fqdn: api, db, old, mx, slow; ip: 3 addresses; services: api:443, api:80, db:5432
-	if s.AssetsCreated != 5 {
-		t.Errorf("hosts created = %d, want 5", s.AssetsCreated)
+	// fqdn: api, db, mx, slow; ip: 3 addresses; services: api:443, api:80, db:5432
+	if s.AssetsCreated != 4 || s.Nonexistent != 1 {
+		t.Errorf("hosts created = %d, nonexistent = %d, want 4 and 1", s.AssetsCreated, s.Nonexistent)
 	}
 
 	api := current(t, f.st, f.program.ID, "fqdn", "api.example.com")
 	if api.Lifecycle != "active" || api.ScopeStatus != "in_scope" || *api.DnsState != "resolving" || *api.Cdn != "cloudflare" {
 		t.Errorf("api = %+v", api)
-	}
-	if got := current(t, f.st, f.program.ID, "fqdn", "old.example.com"); got.Lifecycle != "candidate" || *got.DnsState != "nxdomain" {
-		t.Errorf("an nxdomain from a recon is a candidate, never dead: %+v", got)
 	}
 	if got := current(t, f.st, f.program.ID, "fqdn", "mx.example.com"); *got.DnsState != "nodata" {
 		t.Errorf("no_answer is nodata: %+v", got)
@@ -233,12 +231,12 @@ func TestAFinishedReconIsDatedAndAnnounced(t *testing.T) {
 	f := setup(t, readFixture(t))
 	r := f.recon(t)
 	w, err := f.st.Q.GetWildcard(ctx, f.wildcard)
-	if err != nil || w.LastReconAt == nil || w.AssetsFound != 5 {
+	if err != nil || w.LastReconAt == nil || w.AssetsFound != 4 {
 		t.Errorf("wildcard = %+v, %v", w, err)
 	}
 	ns, err := f.st.Q.RecentNotifications(ctx)
 	if err != nil || len(ns) != 1 || ns[0].Kind != "recon_finished" ||
-		ns[0].Title != "*.example.com finished: "+strconv.Itoa(summary(t, r).Hosts)+" hosts, 5 new, 3 new services" ||
+		ns[0].Title != "*.example.com finished: "+strconv.Itoa(summary(t, r).Hosts)+" hosts, 4 new, 3 new services" ||
 		ns[0].Link == nil || !strings.HasSuffix(*ns[0].Link, "/changes?run="+r.ID.String()) {
 		t.Errorf("notifications = %+v, %v", ns, err)
 	}
@@ -290,6 +288,7 @@ func TestChangesAreRecorded(t *testing.T) {
 		`{"host": "old.example.com", "status": "live", "addresses": ["93.184.216.40"], "sources": ["crt"]}`,
 	)
 	f := setup(t, fx, changed)
+	f.hold(t, "old.example.com")
 	f.recon(t)
 	r := f.recon(t)
 
@@ -313,6 +312,45 @@ func TestChangesAreRecorded(t *testing.T) {
 	}
 	if kinds["new_asset"] != 2 { // the 6379 service and old's address
 		t.Errorf("new assets = %d, want 2: %v", kinds["new_asset"], kinds)
+	}
+}
+
+// hold puts a host in the inventory before any scan.
+func (f *fixture) hold(t *testing.T, name string) {
+	t.Helper()
+	ctx := context.Background()
+	c, _, err := inventory.Rules(ctx, f.st.Q, f.program.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &inventory.Writer{Q: f.st.Q, ProgramID: f.program.ID, Classifier: c, Now: f.sched.Now().UTC().Truncate(time.Microsecond)}
+	if d, err := w.Declare(ctx, name, "manual"); err != nil || !d.Created {
+		t.Fatalf("declare %s: %+v, %v", name, d, err)
+	}
+}
+
+// Sources list names gone for years, by the hundred thousand on a large
+// perimeter: each one kept would be probed for two weeks. One already known is
+// measured, and never declared dead by a recon.
+func TestAReconKeepsNoNameThatDoesNotExist(t *testing.T) {
+	ctx := context.Background()
+	gone := edit(t, readFixture(t), `{"host": "mx.example.com",`,
+		`{"host": "held.example.com", "status": "dead", "reason": "nxdomain", "sources": ["crt"]}, {"host": "mx.example.com",`)
+	f := setup(t, gone)
+	f.hold(t, "held.example.com")
+	if _, err := f.st.Pool.Exec(ctx, `UPDATE asset_current SET lifecycle = 'active' WHERE key = 'held.example.com'`); err != nil {
+		t.Fatal(err)
+	}
+	s := summary(t, f.recon(t))
+	if s.Nonexistent != 1 || s.Hosts != 6 { // the fixture's, held for old
+		t.Errorf("nonexistent = %d, hosts = %d, want 1 and 6", s.Nonexistent, s.Hosts)
+	}
+	var stored int
+	if err := f.st.Pool.QueryRow(ctx, `SELECT count(*) FROM asset WHERE key = 'old.example.com'`).Scan(&stored); err != nil || stored != 0 {
+		t.Errorf("a name that does not exist was stored: %d, %v", stored, err)
+	}
+	if got := current(t, f.st, f.program.ID, "fqdn", "held.example.com"); got.Lifecycle != "active" || got.DnsState == nil || *got.DnsState != "nxdomain" {
+		t.Errorf("the known name = %s, dns %v; want it measured and left active", got.Lifecycle, got.DnsState)
 	}
 }
 
