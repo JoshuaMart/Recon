@@ -61,6 +61,7 @@ In Configuration:
 
 - Services are listed by default. The **hosts** view groups them by name or address.
 - On a wide screen the list is a table: status, technologies, network, program and age each keep their column.
+- The status and title are [the browser's](rendering.md#the-status-shown), and the **Status** filter reads the same ones.
 - The **screenshot grid** is the fastest way to scan a large result by eye.
 - `/` puts the cursor in the query. The [filters](search.md#facets) under it pick or exclude values, and each one in
   use says what it holds. **Clear all** empties the query.

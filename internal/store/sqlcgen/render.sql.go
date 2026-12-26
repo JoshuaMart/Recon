@@ -449,8 +449,8 @@ SET redirect_hosts = $1, header_names = $2,
     favicon_hash = $5, external_hosts = $6,
     web_sockets = $7, has_robots = $8,
     has_sitemap = $9, has_llms_txt = $10, waf = $11,
-    headers = $12::jsonb
-WHERE asset_id = $13
+    headers = $12::jsonb, browser_status = $13, browser_title = $14
+WHERE asset_id = $15
 `
 
 type SetRenderCurrentParams struct {
@@ -466,6 +466,8 @@ type SetRenderCurrentParams struct {
 	HasLlmsTxt    *bool     `json:"has_llms_txt"`
 	Waf           *string   `json:"waf"`
 	Headers       []byte    `json:"headers"`
+	BrowserStatus *int32    `json:"browser_status"`
+	BrowserTitle  *string   `json:"browser_title"`
 	AssetID       uuid.UUID `json:"asset_id"`
 }
 
@@ -483,6 +485,8 @@ func (q *Queries) SetRenderCurrent(ctx context.Context, arg SetRenderCurrentPara
 		arg.HasLlmsTxt,
 		arg.Waf,
 		arg.Headers,
+		arg.BrowserStatus,
+		arg.BrowserTitle,
 		arg.AssetID,
 	)
 	return err

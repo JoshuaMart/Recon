@@ -125,13 +125,15 @@ readable version matches only its bare name or `@?`.
 | `asn`, `asn_org`, `country` | number, text, two-letter code, of the first address with an entry in the [GeoLite2 files](operations.md) | `asn_org:*amazon*` |
 | `cname` | any name in the CNAME chain | `cname:*.azurewebsites.net` |
 | `cdn` | text, `*` for any | `cdn:cloudflare` |
-| `status` | number or class | `status:3xx` |
-| `title`, `server`, `final_url` | text | `final_url:*/login*` |
+| `status` | number or class, what the probe got | `status:3xx` |
+| `title`, `server`, `final_url` | text, what the probe got | `final_url:*/login*` |
 
 ### The page, from the Fingerprinter
 
 | Field | Type | Example |
 |---|---|---|
+| `page_status` | number or class, [as the lists show it](rendering.md#the-status-shown): the probe's until a render | `page_status:2xx` |
+| `page_title` | text, on the same rule | `page_title:*login*` |
 | `tech` | technology, with an optional version | `tech:jenkins@<2.440` |
 | `category` | technology category | `category:"Web servers"` |
 | `waf` | text, `*` for any | `waf:*` |
@@ -159,7 +161,7 @@ asset for two things.
 |---|---|
 | host (`fqdn`) | `ip`, `asn`, `asn_org`, `country`, `cname`, `cdn` |
 | address (`ip`) | its `host` only, so find it with that field and not `ip` |
-| service | `port`, and once HTTP has answered `scheme`, `status`, `title`, `server`, `final_url`, `ip`, `asn`, `asn_org`, `country`, `cdn`. Once rendered: everything from the Fingerprinter |
+| service | `port`, and once HTTP has answered `scheme`, `status`, `title`, `page_status`, `page_title`, `server`, `final_url`, `ip`, `asn`, `asn_org`, `country`, `cdn`. Once rendered: everything from the Fingerprinter |
 | declared URL (`url`) | `port`, `scheme`. Once rendered: everything from the Fingerprinter |
 
 - `cname:` is on hosts only: use it in the hosts view.
@@ -187,14 +189,14 @@ status classes, technologies, ports, CDN, lifecycle and triage. They write the q
 
 | Action | Writes |
 |---|---|
-| Pick two values of one filter | `status:2xx,4xx`, either matches |
+| Pick two values of one filter | `page_status:2xx,4xx`, either matches |
 | Exclude a value | `-cdn:cloudflare` |
-| Use two filters | `status:2xx port:8443`, both must match |
+| Use two filters | `page_status:2xx port:8443`, both must match |
 | Type a value that is not listed | `tech:drupal*`, for programs, technologies, ports and CDN |
 
 - A filter in use still lists its other values, counted as if it were not set.
-- A filter shows plain values only. Anything else, such as `status:>400` or `tech:nginx@1.24`, is a removable term
-  beside the filters.
+- A filter shows plain values only. Anything else, such as `page_status:>400` or `tech:nginx@1.24`, is a removable term
+  beside the filters. So is `status:`, since the **Status** filter reads the [status shown](rendering.md#the-status-shown).
 - To ask for two technologies on one asset, type both terms: `tech:nginx tech:php`.
 - A query with a top level `OR` is put in parentheses first, so what a filter adds narrows all of it.
 
@@ -211,7 +213,7 @@ or more, like a public script or `PHPSESSID`.
 |---|---|
 | URLs | one address per line, deduplicated. Assets that have none are left out |
 | Hosts | one host per line, deduplicated |
-| CSV | kind, key, URL, program, state, status, title, technologies, first seen |
+| CSV | kind, key, URL, program, state, the probe's status and title, technologies, first seen, the status and title shown |
 | JSON lines | one object per asset, with everything a result shows |
 
 An export stops at 100 000 assets, without saying so. It lists the matching assets themselves: in the hosts

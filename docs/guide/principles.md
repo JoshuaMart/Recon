@@ -38,10 +38,13 @@ Each value has exactly one source, so a change means the target changed, not tha
 
 | Value | Producer |
 |---|---|
-| DNS, open ports, HTTP status, title, server, final URL, CDN | FastRecon |
-| Technologies and versions, WAF, the browser's redirect chain, headers, cookies, scripts, favicon, web sockets, screenshot | Fingerprinter |
+| DNS, open ports, the HTTP status and title a probe gets, server, final URL, CDN | FastRecon |
+| The status and title the browser gets, technologies and versions, WAF, the browser's redirect chain, headers, cookies, scripts, favicon, web sockets, screenshot | Fingerprinter |
 | ASN, AS organization, country | a local IP database, at ingestion |
 | Scope of synced programs | ScopesExtractor |
+
+A site can open for a browser and refuse a probe. Both answers are kept, each with its producer, and the
+[browser's is the one shown](rendering.md#the-status-shown).
 
 ## P5: Notify the essential, show the rest
 

@@ -25,7 +25,7 @@ SELECT count(*) FILTER (WHERE asset_id <> sqlc.arg(self))::int AS others, count(
 FROM asset_current WHERE cookie_names @> ARRAY[sqlc.arg(value)::text];
 
 -- name: ListChildren :many
-SELECT ac.asset_id, ac.kind, ac.key, ac.lifecycle, ac.status_code, ac.title
+SELECT ac.asset_id, ac.kind, ac.key, ac.lifecycle, ac.page_status, ac.page_title
 FROM asset a JOIN asset_current ac ON ac.asset_id = a.id
 WHERE a.parent_asset_id = $1 ORDER BY ac.key;
 

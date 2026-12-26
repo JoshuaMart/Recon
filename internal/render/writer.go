@@ -105,7 +105,7 @@ func (w *Writer) Result(ctx context.Context, t Target, r *model.Result, shot *fi
 		if err := technologies(ctx, q, inv, t.AssetID, r.Technologies, cur.LastRenderAt != nil); err != nil {
 			return err
 		}
-		if err := q.SetRenderCurrent(ctx, current(t.AssetID, data, r.Technologies)); err != nil {
+		if err := q.SetRenderCurrent(ctx, current(t, data, r.Technologies)); err != nil {
 			return err
 		}
 		if err := settle(ctx, inv, t, "ok"); err != nil {

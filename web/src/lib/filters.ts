@@ -17,7 +17,7 @@ export interface Option {
  * their values. */
 export const filters: (Filter & { facet: string })[] = [
 	{ facet: 'programs', title: 'Program', field: 'program', free: true },
-	{ facet: 'status', title: 'Status', field: 'status', free: false },
+	{ facet: 'page_status', title: 'Status', field: 'page_status', free: false },
 	{ facet: 'technologies', title: 'Technology', field: 'tech', free: true },
 	{ facet: 'ports', title: 'Port', field: 'port', free: true },
 	{ facet: 'cdn', title: 'CDN', field: 'cdn', free: true },

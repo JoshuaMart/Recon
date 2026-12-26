@@ -14,7 +14,7 @@ import (
 )
 
 const getAssetCurrent = `-- name: GetAssetCurrent :one
-SELECT asset_id, program_id, kind, key, host, port, scheme, scope_status, lifecycle, dns_state, tcp_state, http_state, ips, cname, cdn, status_code, title, server, final_url, first_seen, last_seen, last_changed, next_resolve_at, next_full_at, backoff_tier, lifecycle_since, last_checked_at, next_render_at, render_priority, last_render_at, redirect_hosts, header_names, cookie_names, script_hashes, favicon_hash, external_hosts, web_sockets, has_robots, has_sitemap, has_llms_txt, waf, headers, asn, asn_org, country, ct_lane, render_failures, cert_names FROM asset_current WHERE asset_id = $1
+SELECT asset_id, program_id, kind, key, host, port, scheme, scope_status, lifecycle, dns_state, tcp_state, http_state, ips, cname, cdn, status_code, title, server, final_url, first_seen, last_seen, last_changed, next_resolve_at, next_full_at, backoff_tier, lifecycle_since, last_checked_at, next_render_at, render_priority, last_render_at, redirect_hosts, header_names, cookie_names, script_hashes, favicon_hash, external_hosts, web_sockets, has_robots, has_sitemap, has_llms_txt, waf, headers, asn, asn_org, country, ct_lane, render_failures, cert_names, browser_status, browser_title, page_status, page_title FROM asset_current WHERE asset_id = $1
 `
 
 func (q *Queries) GetAssetCurrent(ctx context.Context, assetID uuid.UUID) (AssetCurrent, error) {
@@ -69,6 +69,10 @@ func (q *Queries) GetAssetCurrent(ctx context.Context, assetID uuid.UUID) (Asset
 		&i.CtLane,
 		&i.RenderFailures,
 		&i.CertNames,
+		&i.BrowserStatus,
+		&i.BrowserTitle,
+		&i.PageStatus,
+		&i.PageTitle,
 	)
 	return i, err
 }

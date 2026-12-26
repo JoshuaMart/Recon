@@ -50,17 +50,14 @@ func jsonExporter(w io.Writer) exporter {
 func csvExporter(w io.Writer) exporter {
 	cw := csv.NewWriter(w)
 	// Buffered, as the rows are: an error writing it comes out at close.
-	_ = cw.Write([]string{"kind", "key", "url", "program", "state", "status", "title", "technologies", "first_seen"})
+	_ = cw.Write([]string{"kind", "key", "url", "program", "state", "status", "title", "technologies", "first_seen", "page_status", "page_title"})
 	return exporter{
 		contentType: "text/csv",
 		write: func(r search.Row) error {
-			status := ""
-			if r.StatusCode != nil {
-				status = strconv.Itoa(int(*r.StatusCode))
-			}
 			return cw.Write([]string{
-				r.Kind, cell(r.Key), cell(r.URL()), cell(r.Program), r.Lifecycle, status,
+				r.Kind, cell(r.Key), cell(r.URL()), cell(r.Program), r.Lifecycle, code(r.StatusCode),
 				cell(deref(r.Title)), cell(strings.Join(r.Technologies, " ")), r.FirstSeen.Format(time.RFC3339),
+				code(r.PageStatus), cell(deref(r.PageTitle)),
 			})
 		},
 		close: func() error {
@@ -87,6 +84,14 @@ func lineExporter(w io.Writer, value func(search.Row) string) exporter {
 		},
 		close: nothingBuffered,
 	}
+}
+
+// code is a status as text, empty when there is none.
+func code(status *int32) string {
+	if status == nil {
+		return ""
+	}
+	return strconv.Itoa(int(*status))
 }
 
 // cell keeps a spreadsheet from running a value as a formula: titles and

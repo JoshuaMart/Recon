@@ -101,7 +101,7 @@ func TestPagesFollowTheirCursor(t *testing.T) {
 func TestExportFormats(t *testing.T) {
 	c := newClient(t)
 	pid := c.program("Acme", "https://app.acme.com/portal", "https://app.acme.com/login", "api.acme.com")
-	c.exec(`UPDATE asset_current SET title = '=1+1', status_code = 200 WHERE asset_id = $1`, c.asset(pid, "url", "https://app.acme.com/login"))
+	c.exec(`UPDATE asset_current SET title = '=1+1', status_code = 403, browser_status = 200, browser_title = '@page' WHERE asset_id = $1`, c.asset(pid, "url", "https://app.acme.com/login"))
 	export := func(format string) answer {
 		t.Helper()
 		a := c.send("GET", "/api/search/export?q=kind:url&format="+format, "")
@@ -147,7 +147,7 @@ func TestExportFormats(t *testing.T) {
 			t.Errorf("csv row = %v", row)
 		}
 		// The title is the target's: a spreadsheet must not run it.
-		if row["key"] == "https://app.acme.com/login" && (row["title"] != "'=1+1" || row["status"] != "200") {
+		if row["key"] == "https://app.acme.com/login" && (row["title"] != "'=1+1" || row["status"] != "403" || row["page_title"] != "'@page" || row["page_status"] != "200") {
 			t.Errorf("csv row = %v", row)
 		}
 	}

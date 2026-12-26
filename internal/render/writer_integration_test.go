@@ -35,7 +35,7 @@ func (f *fixture) changes(t *testing.T) []string {
 func TestAFirstRenderFillsTheAsset(t *testing.T) {
 	f := setup(t)
 	id := f.service(t, "a.example.com", 0)
-	f.exec(t, `UPDATE asset_current SET render_priority = 2`)
+	f.exec(t, `UPDATE asset_current SET render_priority = 2, status_code = 403, title = 'Refused'`)
 	r := with(page(
 		model.Technology{Name: "Nginx", Version: "1.24", Category: "Web servers"},
 		model.Technology{Name: "Cloudflare", Category: "WAF"},
@@ -51,6 +51,10 @@ func TestAFirstRenderFillsTheAsset(t *testing.T) {
 	}
 	if c.Waf == nil || *c.Waf != "cloudflare" || c.HasRobots == nil || !*c.HasRobots || !slices.Equal(c.CookieNames, []string{"session"}) {
 		t.Errorf("projection: waf %v, robots %v, cookies %v", c.Waf, c.HasRobots, c.CookieNames)
+	}
+	// The probe's title is the one of its own page, not of this one.
+	if c.PageStatus == nil || *c.PageStatus != 200 || c.PageTitle != nil || c.StatusCode == nil || *c.StatusCode != 403 {
+		t.Errorf("shown %v %v, probed %v", c.PageStatus, c.PageTitle, c.StatusCode)
 	}
 	techs, err := f.st.Q.ListTech(context.Background(), id)
 	if err != nil {

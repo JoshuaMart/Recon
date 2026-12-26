@@ -40,6 +40,7 @@ never rendered.
 
 | Kept | Use it with |
 |---|---|
+| status and title of the page | `page_status:`, `page_title:` |
 | technologies, with version, category and the evidence of each detection | `tech:`, `category:`, `waf:` |
 | redirect chain and headers | `redirect:`, `header:` |
 | cookie names, script hashes, favicon hash | pivots to assets that share them |
@@ -54,6 +55,20 @@ same page compare equal.
 From the second page seen on, each technology added, removed or moved to another version is a
 [change](notifications.md). Any other difference is one `render_changed`. Going from `1.24` to `1.24.0` is
 marked as a gain in precision, not an upgrade.
+
+### The status shown
+
+Many sites refuse a plain probe and open for a browser, or the reverse. The lists show the status and title the browser
+got.
+
+| Case | Shown |
+|---|---|
+| the browser got a page | its status and title |
+| no render yet, or the browser never got an answer from this service | the probe's |
+| the service sends to another host, or from HTTP to HTTPS | the redirect: the page is the other service's |
+
+The asset page gives both when they differ. That gap is often a filter against bots. `status:403 page_status:2xx`
+finds the sites that refuse the probe only.
 
 ## Pacing and politeness
 

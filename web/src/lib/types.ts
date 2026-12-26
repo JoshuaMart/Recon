@@ -13,6 +13,9 @@ export interface Row {
 	lifecycle: string;
 	status_code: number | null;
 	title: string | null;
+	/** The answer shown: the browser's, or the probe's until a render. */
+	page_status: number | null;
+	page_title: string | null;
 	server: string | null;
 	final_url: string | null;
 	cdn: string | null;
@@ -192,8 +195,8 @@ export interface Child {
 	kind: string;
 	key: string;
 	lifecycle: string;
-	status_code: number | null;
-	title: string | null;
+	page_status: number | null;
+	page_title: string | null;
 }
 
 /** The verification of one layer of an asset. */

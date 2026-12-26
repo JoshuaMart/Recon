@@ -70,7 +70,9 @@ them due, and without it they would be rendered twice.
    none.
 3. `render_changed` when anything but the technologies differs from the last **successful** observation: a failed
    render is an observation of the same layer, and says nothing of the page.
-4. Project on `asset_current` for search: header values come from the last hop, header names from all.
+4. Project on `asset_current` for search: header values come from the last hop, header names from all, and the status and
+   title from the last answer **of this host and port** (`fromService`). Chrome's own redirect to HTTPS is skipped: it
+   carries `non-authoritative-reason`, and the target never sent it.
 5. `Settle` the `fingerprint` layer: see [Lifecycle](lifecycle.md).
 6. Schedule: periodic, or the retry curve when there is no usable screenshot and the page is not a redirect.
 7. Store the files, then their row.
@@ -135,6 +137,9 @@ the other.
 - **A panic in the library is a panic in Recon.** `Client.Scan` recovers its own goroutine, not the ones the
   detections run in.
 - **`inactive` services are still rendered**, on the retry curve.
+- **A failed render leaves `browser_status` as it was**, like every render column: it says what the last successful render got.
+- **Migration `00020` holds a copy of `fromService`** in SQL, for the renders older than it. It runs once: a later change
+  of the rule needs its own.
 - **Politeness is by name.** Many domains on one address are not held back.
 
 ## Tests

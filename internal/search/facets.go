@@ -22,7 +22,7 @@ var facets = []struct {
 	name, expr, term, join string
 }{
 	{"technologies", "t.name", "tech", "JOIN asset_tech t ON t.asset_id = m.asset_id"},
-	{"status", "(ac.status_code / 100)::text || 'xx'", "status", ""},
+	{"page_status", "(ac.page_status / 100)::text || 'xx'", "page_status", ""},
 	{"ports", "ac.port::text", "port", ""},
 	{"programs", "p.name", "program", ""},
 	{"cdn", "ac.cdn", "cdn", ""},
