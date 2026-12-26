@@ -27,6 +27,7 @@ type world struct {
 	host   func(name string) ingest.Host
 	stages []string
 	asked  []runs.Request
+	cut    bool // the runs end at their deadline
 }
 
 // requests are the verifications asked so far.
@@ -44,7 +45,7 @@ func (w *world) Run(_ context.Context, req runs.Request) ([]byte, error) {
 	}
 	w.stages = append(w.stages, req.Stages)
 	w.asked = append(w.asked, req)
-	rep := ingest.Report{SchemaVersion: "1.1", Run: ingest.RunMeta{Input: "targets", Completed: true, Version: "1.2.3"}}
+	rep := ingest.Report{SchemaVersion: "1.1", Run: ingest.RunMeta{Input: "targets", Completed: !w.cut, TruncatedByTimeout: w.cut, Version: "1.2.3"}}
 	for _, t := range req.Targets {
 		h := w.host(t)
 		if req.Stages == "resolve" {

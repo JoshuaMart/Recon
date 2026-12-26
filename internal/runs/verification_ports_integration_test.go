@@ -234,3 +234,31 @@ func TestAVerificationAsksFirstForTheKnownPorts(t *testing.T) {
 		t.Errorf("first ports = %q with the first pass off", got)
 	}
 }
+
+// A run cut short tried a few ports of a host, and its report does not say which:
+// one refusal of one is not a host that is closed, nor a service that is gone.
+func TestARunCutShortClosesNothing(t *testing.T) {
+	ctx := context.Background()
+	for name, seen := range map[string]func(*ingest.Host){
+		"the only port tried was refused": func(h *ingest.Host) { h.Scan, h.Ports = &ingest.Scan{Scanned: 1, Refused: 1}, nil },
+		"another port is open":            func(h *ingest.Host) { h.Scan, h.Ports = &ingest.Scan{Scanned: 1, Open: 1}, h.Ports[:1] },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := &world{host: func(string) ingest.Host { return live() }}
+			f, c := verifyFixture(t, w)
+			serviceUp(t, f, c)
+			since := c.now()
+			w.cut = true
+			w.answerWith(func(string) ingest.Host { h := live(); seen(&h); return h })
+			for range 12 {
+				if host, svc, _ := pass(t, f, c); host != "active" || svc != "active" {
+					t.Fatalf("host %s, service %s", host, svc)
+				}
+			}
+			var closed int
+			if err := f.st.Pool.QueryRow(ctx, `SELECT count(*) FROM change WHERE kind = 'port_closed' AND at > $1`, since).Scan(&closed); err != nil || closed != 0 {
+				t.Errorf("%d ports closed, %v", closed, err)
+			}
+		})
+	}
+}

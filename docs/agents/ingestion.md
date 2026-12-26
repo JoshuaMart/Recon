@@ -63,6 +63,8 @@ obtained. Only `fail` can lead to a death.
   open was refused, and if the run swept it. Behind a CDN only 80 and 443 are swept.
 - **A silent host was not asked for every port** ([first ports](runs.md#the-ports-of-a-run)). Nothing depends on it:
   all its probes timed out, so its sweep is `error`, and its ports are carried.
+- **A run cut short (`truncated_by_timeout`) closes nothing**: it left ports out, and does not say on which hosts. Its
+  refusals are `error`, and the ports it did not see are carried. What it found open counts.
 - Above `maxDerivedPorts` open ports, no service is created and the known ones are not measured either.
 - Dead origins come from `verification.dead_origins`.
 
@@ -168,7 +170,7 @@ sorted order, so the choice is stable.
 | `internal/runs/runs_integration_test.go` | an identical or noisy report writes nothing, changes, degraded runs, names that do not exist |
 | `internal/runs/ingestion_integration_test.go` | a NUL, a garbled or repeated host, a recon that measures no absence and takes no service down, first dates, sightings, only a new answer is rendered, a rule written meanwhile |
 | `internal/runs/verification_integration_test.go` | targets only, a resolve keeps the CDN |
-| `internal/runs/verification_ports_integration_test.go` | unswept and unseen ports, first ports, a port closed on a healthy host, more than 24 open ports |
+| `internal/runs/verification_ports_integration_test.go` | unswept and unseen ports, first ports, a run cut short, a port closed on a healthy host, more than 24 open ports |
 | `internal/runs/jobs_integration_test.go` | a second copy is turned away |
 
 `internal/runs/verification_integration_test.go` holds the helpers of the verification tests: `world` answers the

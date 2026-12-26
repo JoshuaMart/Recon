@@ -51,12 +51,14 @@ func qualifyDNS(h Host, doubtful bool) (outcome, state string, observe bool) {
 	return "", "", false
 }
 
-// qualifyTCP derives a host's tcp outcome from what the sweep attempted.
-func qualifyTCP(d TCPData) (outcome, state string) {
+// qualifyTCP derives a host's tcp outcome from what the sweep attempted. A run
+// cut short by its deadline did not try every port, and does not say on which
+// hosts: its refusals close nothing.
+func qualifyTCP(d TCPData, cut bool) (outcome, state string) {
 	switch {
 	case d.Open > 0:
 		return lifecycle.OK, "open"
-	case d.Scanned > 0 && d.Refused == d.Scanned:
+	case !cut && d.Scanned > 0 && d.Refused == d.Scanned:
 		// Every port refused: the host answers and nothing listens.
 		return lifecycle.Fail, "closed"
 	case d.Filtered > 0:
