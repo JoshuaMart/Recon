@@ -159,12 +159,15 @@ func TestAnAssetsPage(t *testing.T) {
 	c.exec(`INSERT INTO asset_tech (asset_id, name, category, version_raw, proof) VALUES ($1, 'Nginx', 'Web servers', '1.24', '{"header": "server"}')`, service)
 	c.exec(`INSERT INTO change (asset_id, program_id, kind, before, after, at) VALUES ($1, $2, 'title_changed', '"old"', '"new"', now() + interval '1 hour')`, service, pid)
 
+	c.exec(`UPDATE asset_current SET status_code = 403, title = 'Refused', browser_status = 200, browser_title = 'Portal' WHERE key = 'https://app.acme.com/portal'`)
+
 	a := c.get("/api/assets/" + service)
 	asset := a["asset"].(map[string]any)
 	if asset["discovery_source"] != "manual" || asset["parent_id"] != c.asset(pid, "fqdn", "app.acme.com") {
 		t.Errorf("asset = %v", asset)
 	}
-	if children := rows(t, a, "children"); len(children) != 1 || children[0]["key"] != "https://app.acme.com/portal" {
+	if children := rows(t, a, "children"); len(children) != 1 || children[0]["key"] != "https://app.acme.com/portal" ||
+		children[0]["page_status"] != float64(200) || children[0]["page_title"] != "Portal" {
 		t.Errorf("children = %v", children)
 	}
 	if a["triage"].(map[string]any)["state"] != "new" {

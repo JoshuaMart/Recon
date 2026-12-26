@@ -54,7 +54,7 @@ SET redirect_hosts = sqlc.narg(redirect_hosts), header_names = sqlc.narg(header_
     favicon_hash = sqlc.narg(favicon_hash), external_hosts = sqlc.narg(external_hosts),
     web_sockets = sqlc.narg(web_sockets), has_robots = sqlc.narg(has_robots),
     has_sitemap = sqlc.narg(has_sitemap), has_llms_txt = sqlc.narg(has_llms_txt), waf = sqlc.narg(waf),
-    headers = sqlc.narg(headers)::jsonb
+    headers = sqlc.narg(headers)::jsonb, browser_status = sqlc.narg(browser_status), browser_title = sqlc.narg(browser_title)
 WHERE asset_id = sqlc.arg(asset_id);
 
 -- name: ListTech :many

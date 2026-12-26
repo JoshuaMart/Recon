@@ -77,6 +77,10 @@ type AssetCurrent struct {
 	CtLane         bool         `json:"ct_lane"`
 	RenderFailures int16        `json:"render_failures"`
 	CertNames      []string     `json:"cert_names"`
+	BrowserStatus  *int32       `json:"browser_status"`
+	BrowserTitle   *string      `json:"browser_title"`
+	PageStatus     *int32       `json:"page_status"`
+	PageTitle      *string      `json:"page_title"`
 }
 
 type AssetLayer struct {

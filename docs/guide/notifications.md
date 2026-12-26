@@ -52,7 +52,7 @@ unseen changes of the current query. The navigation counts what is unseen, up to
 |---|---|---|
 | **A recon ended** | at once | hosts, new hosts and new services, or why it failed |
 | **Names from certificates serve HTTP** | 5 minutes after the first one, one message per program | the services, with status and title |
-| **An alerting saved search has new matches** | 15 minutes after the first one, one message per search | the assets, with status and title |
+| **An alerting saved search has new matches** | 15 minutes after the first one, one message per search | the assets, with the status and title [shown](rendering.md#the-status-shown) |
 | **A component is failing** | once, after `notify.broken_after` | which one, and why |
 | **It is back** | once | which one |
 

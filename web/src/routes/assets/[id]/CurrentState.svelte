@@ -7,13 +7,22 @@
 	let { cur, layers }: { cur: Asset['current']; layers: Layer[] } = $props();
 
 	const failing = $derived(layers.some((l) => l.informative_failures + l.non_informative_failures > 0));
+	// A site that opens for one and refuses the other says something in itself.
+	const disagree = $derived(cur.browser_status != null && cur.status_code != null && cur.browser_status !== cur.status_code);
 </script>
 
 <section class="panel" aria-label="Current state">
 	<h2>Current state</h2>
 	<dl class="kv">
-		{#if cur.status_code != null}<dt>Status</dt><dd><Status code={cur.status_code} /></dd>{/if}
-		{#if cur.title}<dt>Title</dt><dd>{cur.title}</dd>{/if}
+		{#if cur.page_status != null}
+			<dt>Status</dt>
+			<dd class="both"><Status code={cur.page_status} />{#if disagree}<span>in the browser</span>{/if}</dd>
+		{/if}
+		{#if cur.page_title}<dt>Title</dt><dd>{cur.page_title}</dd>{/if}
+		{#if disagree}
+			<dt>To the probe</dt>
+			<dd class="both"><Status code={cur.status_code} />{#if cur.title}<span>{cur.title}</span>{/if}</dd>
+		{/if}
 		{#if cur.final_url}<dt>Redirects to</dt><dd class="mono">{cur.final_url}</dd>{/if}
 		{#if cur.redirect_hosts?.length > 1}<dt>Through</dt><dd class="mono">{show(cur.redirect_hosts)}</dd>{/if}
 		{#if cur.server}<dt>Server</dt><dd class="mono">{cur.server}</dd>{/if}
@@ -43,3 +52,12 @@
 		</dl>
 	{/if}
 </section>
+
+<style>
+	.both {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 4px 8px;
+	}
+</style>

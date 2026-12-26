@@ -34,11 +34,11 @@
 					{#if r.triage === 'new'}<span class="new"><span class="dot" aria-hidden="true"></span>New</span>{/if}
 					{#if r.triage === 'interesting'}<span class="badge info">Interesting</span>{/if}
 				</div>
-				{#if r.title}<p class="title">{r.title}</p>{/if}
+				{#if r.page_title}<p class="title">{r.page_title}</p>{/if}
 				{#if r.final_url}<p class="mono final">→ {r.final_url}</p>{/if}
 			</div>
 			<div class="state">
-				<Status code={r.status_code} />
+				<Status code={r.page_status} />
 				{#if r.lifecycle !== 'active'}<Lifecycle state={r.lifecycle} />{/if}
 			</div>
 			<div class="has">
@@ -78,9 +78,9 @@
 				<div class="card-body">
 					<div class="row-top">
 						<span class="mono key small">{key(r)}</span>
-						<Status code={r.status_code} />
+						<Status code={r.page_status} />
 					</div>
-					<p class="title small">{r.title ?? ''}</p>
+					<p class="title small">{r.page_title ?? ''}</p>
 				</div>
 			</a>
 		{/each}

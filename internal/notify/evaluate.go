@@ -146,7 +146,7 @@ func (e *Evaluator) announce(ctx context.Context, q *sqlcgen.Queries, s sqlcgen.
 	}
 	items := make([]string, 0, len(labels))
 	for _, l := range labels {
-		items = append(items, Label(l.Key, l.StatusCode, l.Title))
+		items = append(items, Label(l.Key, l.PageStatus, l.PageTitle))
 	}
 	return Enqueue(ctx, q, Event{
 		Kind: KindSavedSearch, Group: "search:" + s.ID.String(), Title: s.Name, Items: items, Count: len(added),

@@ -20,7 +20,7 @@ func TestEveryFieldReadsItsColumn(t *testing.T) {
 	id := w.host(t, "acme", "api.target.com", map[string]any{
 		"kind": "service", "key": "full", "port": 8080, "scheme": "http", "scope_status": "unknown", "lifecycle": "flapping",
 		"ips": []string{"10.1.2.3"}, "asn": 13335, "asn_org": "Amazon.com, Inc.", "country": "FR", "cname": []string{"x.azurewebsites.net"},
-		"cdn": "cloudflare", "waf": "modsecurity", "status_code": 204, "title": "Admin login", "server": "nginx/1.24",
+		"cdn": "cloudflare", "waf": "modsecurity", "status_code": 204, "title": "Admin login", "browser_status": 403, "browser_title": "Console", "server": "nginx/1.24",
 		"final_url": "https://api.target.com/login?next=x", "redirect_hosts": []string{"target.okta.com"},
 		"headers": `{"x-powered-by": "PHP/8.1"}`, "header_names": []string{"x-powered-by"}, "cookie_names": []string{"JSESSIONID"},
 		"script_hashes": []string{"9f86d081884c"}, "favicon_hash": "-1293034", "external_hosts": []string{"widget.intercom.io"},

@@ -65,7 +65,7 @@ func (q *Queries) GetTriage(ctx context.Context, assetID uuid.UUID) (Triage, err
 }
 
 const listChildren = `-- name: ListChildren :many
-SELECT ac.asset_id, ac.kind, ac.key, ac.lifecycle, ac.status_code, ac.title
+SELECT ac.asset_id, ac.kind, ac.key, ac.lifecycle, ac.page_status, ac.page_title
 FROM asset a JOIN asset_current ac ON ac.asset_id = a.id
 WHERE a.parent_asset_id = $1 ORDER BY ac.key
 `
@@ -75,8 +75,8 @@ type ListChildrenRow struct {
 	Kind       string    `json:"kind"`
 	Key        string    `json:"key"`
 	Lifecycle  string    `json:"lifecycle"`
-	StatusCode *int32    `json:"status_code"`
-	Title      *string   `json:"title"`
+	PageStatus *int32    `json:"page_status"`
+	PageTitle  *string   `json:"page_title"`
 }
 
 func (q *Queries) ListChildren(ctx context.Context, parentAssetID *uuid.UUID) ([]ListChildrenRow, error) {
@@ -93,8 +93,8 @@ func (q *Queries) ListChildren(ctx context.Context, parentAssetID *uuid.UUID) ([
 			&i.Kind,
 			&i.Key,
 			&i.Lifecycle,
-			&i.StatusCode,
-			&i.Title,
+			&i.PageStatus,
+			&i.PageTitle,
 		); err != nil {
 			return nil, err
 		}

@@ -240,14 +240,14 @@ func (q *Queries) InsertNotification(ctx context.Context, arg InsertNotification
 }
 
 const matchLabels = `-- name: MatchLabels :many
-SELECT ac.key, ac.status_code, ac.title FROM asset_current ac WHERE ac.asset_id = ANY($1::uuid[])
+SELECT ac.key, ac.page_status, ac.page_title FROM asset_current ac WHERE ac.asset_id = ANY($1::uuid[])
 ORDER BY ac.key
 `
 
 type MatchLabelsRow struct {
 	Key        string  `json:"key"`
-	StatusCode *int32  `json:"status_code"`
-	Title      *string `json:"title"`
+	PageStatus *int32  `json:"page_status"`
+	PageTitle  *string `json:"page_title"`
 }
 
 func (q *Queries) MatchLabels(ctx context.Context, assets []uuid.UUID) ([]MatchLabelsRow, error) {
@@ -259,7 +259,7 @@ func (q *Queries) MatchLabels(ctx context.Context, assets []uuid.UUID) ([]MatchL
 	var items []MatchLabelsRow
 	for rows.Next() {
 		var i MatchLabelsRow
-		if err := rows.Scan(&i.Key, &i.StatusCode, &i.Title); err != nil {
+		if err := rows.Scan(&i.Key, &i.PageStatus, &i.PageTitle); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

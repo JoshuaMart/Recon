@@ -58,7 +58,7 @@ DELETE FROM saved_search_match WHERE saved_search_id = sqlc.arg(search_id) AND N
 UPDATE saved_search SET evaluated_at = sqlc.arg(now)::timestamptz WHERE id = $1;
 
 -- name: MatchLabels :many
-SELECT ac.key, ac.status_code, ac.title FROM asset_current ac WHERE ac.asset_id = ANY(sqlc.arg(assets)::uuid[])
+SELECT ac.key, ac.page_status, ac.page_title FROM asset_current ac WHERE ac.asset_id = ANY(sqlc.arg(assets)::uuid[])
 ORDER BY ac.key;
 
 -- name: GetHealthState :one

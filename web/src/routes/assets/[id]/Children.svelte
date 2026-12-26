@@ -11,8 +11,8 @@
 		{#each assets as c (c.asset_id)}
 			<li>
 				<a class="mono" href="/assets/{c.asset_id}">{c.key}</a>
-				<Status code={c.status_code} />
-				<span class="muted">{c.title ?? ''}</span>
+				<Status code={c.page_status} />
+				<span class="muted">{c.page_title ?? ''}</span>
 			</li>
 		{/each}
 	</ul>

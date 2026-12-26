@@ -85,7 +85,8 @@ this table for their filters.
 | `lifecycle`, `lifecycle_since` | `Writer.SetLifecycle`, and `ArchiveStale` in bulk |
 | resolve and full dates, `backoff_tier` | `Writer.Settle`, `SyncSchedule`, manual entry, probe now, the CT feed |
 | DNS, TCP, HTTP (`scheme` included), network | ingestion only |
-| render columns, `render_failures` | `internal/render` only |
+| render columns, `browser_status`, `browser_title`, `render_failures` | `internal/render` only |
+| `page_status`, `page_title` | PostgreSQL: generated from the probe's and the browser's |
 | `next_render_at`, `render_priority` | `internal/render`, the triggers of ingestion and the API, `SyncSchedule` |
 | `cert_names` | ingestion only, with the HTTP columns: the names of the last certificate, for `DeclareMentions` |
 | `ct_lane` | set by the CT feed, cleared when a candidate run ends |
@@ -95,6 +96,8 @@ this table for their filters.
 - `last_seen` moves when a scanner got an answer, from any run, and never on a scope move. A URL's does not move
   after its creation.
 - The asset endpoint returns the row as is: a new column appears in the API.
+- **Read `page_*` to show an answer**, `status_code` and `title` to reason on the probe (`withoutTwins`). A title goes with
+  its status: when the two disagree, the probe's title belongs to a page the browser did not get.
 
 `asset_tech` is a table rather than an array, because a version filter must bind to **its** technology.
 `version` is an `int[]`, compared element by element, `NULL` when it does not parse.
@@ -134,7 +137,7 @@ the schema from the same files, so a column exists in Go only once it is in a mi
 
 | Guarded by | Invariant |
 |---|---|
-| `internal/store/store_integration_test.go` | the migrations down to nothing and up again, 00016 over existing rows |
+| `internal/store/store_integration_test.go` | the migrations down to nothing and up again, 00016, 00018 and 00020 over existing rows |
 | `internal/store/partitions_integration_test.go` | the UTC month and the two after it, from any day |
 | `internal/store/backup_integration_test.go` | the backup script: a dump restores, a truncated or failed one costs nothing |
 | `internal/inventory/inventory_integration_test.go` | `asset` and `asset_current` agree |
