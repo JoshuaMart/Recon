@@ -38,8 +38,8 @@ the other, so a slow API delays the whole queue, CT candidates included.
 ## The queue
 
 The `run` table is the queue. The due dates on hosts are the backlog behind it: verification and candidate
-runs are cut from them, `verification.batch` hosts at a time, `full` before `resolve`. `enqueueDue` does both:
-`verificationHosts` and `candidateHosts` give it the queries of their side.
+runs are cut from them, `verification.batch` hosts at a time. `enqueueDue` does both: `verificationHosts` and `candidateHosts` give it the
+queries of their side, and `next` picks the stage.
 
 | Invariant | Held by |
 |---|---|
@@ -48,6 +48,11 @@ runs are cut from them, `verification.batch` hosts at a time, `full` before `res
 | a paused or archived program starts nothing | `ClaimQueuedRun` joins on `state = 'active'` |
 | candidates first, then `queued_at` | the `ORDER BY` of `ClaimQueuedRun` |
 | slots | `CountRunning` per runner, then a claim: not atomic, so one scheduler only |
+
+| Side | Stage taken | Why |
+|---|---|---|
+| verification | the one with the oldest due host (`ResolveFirst`), `full` on a tie | with `full` always first, a backlog of candidates hardly moves: each batch that answers brings fulls due over 5 minutes, and one is enough to hold the next batch |
+| CT lane | `full`, then `resolve` | the `full` is what finds something, and its value is in the minutes |
 
 Targets are frozen when the run is queued. The rules are not: `request` reads them again when it starts, so an
 exclusion added meanwhile is sent to FastRecon, and a recon whose rule was closed fails.

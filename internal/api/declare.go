@@ -48,12 +48,12 @@ func (s *server) declareAssets(w http.ResponseWriter, r *http.Request) {
 		if err := inventory.SyncSchedule(r.Context(), q, p.ID, now); err != nil {
 			return 0, nil, err
 		}
-		// Somebody typed these in to see what they expose: a full now.
+		// Somebody typed these in to see what they expose: a full, first in line.
 		for _, d := range out {
 			if d.HostKey == "" {
 				continue
 			}
-			if err := q.ScheduleFullNow(r.Context(), sqlcgen.ScheduleFullNowParams{ProgramID: p.ID, Key: d.HostKey, Now: now}); err != nil {
+			if err := q.ScheduleFullNow(r.Context(), sqlcgen.ScheduleFullNowParams{ProgramID: p.ID, Key: d.HostKey}); err != nil {
 				return 0, nil, err
 			}
 		}

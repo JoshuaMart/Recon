@@ -25,8 +25,8 @@ func TestDeclaringSaysWhatBecameOfEachEntry(t *testing.T) {
 	}
 	// Somebody typed it in to see what it exposes: a full now. What is out of
 	// scope is never probed.
-	if at := c.current(c.asset(pid, "fqdn", "a.acme.com")).NextFullAt; at == nil || at.After(time.Now()) {
-		t.Errorf("next full at %v, want now", at)
+	if at := c.current(c.asset(pid, "fqdn", "a.acme.com")).NextFullAt; at == nil || !at.Before(time.Now().Add(-24*time.Hour)) {
+		t.Errorf("next full at %v, want it ahead of any backlog", at)
 	}
 	if at := c.current(c.asset(pid, "fqdn", "x.other.com")).NextFullAt; at != nil {
 		t.Errorf("out of scope, its next full is at %v", at)

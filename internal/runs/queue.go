@@ -49,6 +49,9 @@ type dueHosts struct {
 	full    func(context.Context, sqlcgen.DueFullParams) ([]string, error)
 	resolve func(context.Context, sqlcgen.DueFullParams) ([]string, error)
 	enqueue func(context.Context, sqlcgen.EnqueueVerificationParams) (sqlcgen.Run, error)
+	// resolveFirst says when the resolves due go before the fulls due. Nil is
+	// never: in the CT lane a full is what finds something, within minutes.
+	resolveFirst func(context.Context, sqlcgen.ResolveFirstParams) (bool, error)
 }
 
 func verificationHosts(q *sqlcgen.Queries) dueHosts {
@@ -59,7 +62,8 @@ func verificationHosts(q *sqlcgen.Queries) dueHosts {
 		resolve: func(ctx context.Context, p sqlcgen.DueFullParams) ([]string, error) {
 			return q.DueResolve(ctx, sqlcgen.DueResolveParams(p))
 		},
-		enqueue: q.EnqueueVerification,
+		enqueue:      q.EnqueueVerification,
+		resolveFirst: q.ResolveFirst,
 	}
 }
 
@@ -81,9 +85,30 @@ func candidateHosts(q *sqlcgen.Queries) dueHosts {
 	}
 }
 
+// next is the stage whose oldest host has waited longest, and its hosts. With
+// the fulls always first, a backlog of candidates hardly moved: each batch that
+// answered brought fulls due over the next minutes, and one of them was enough
+// to hold the next batch.
+func (h dueHosts) next(ctx context.Context, due sqlcgen.DueFullParams) (stage string, targets []string, err error) {
+	if h.resolveFirst != nil {
+		first, err := h.resolveFirst(ctx, sqlcgen.ResolveFirstParams{ProgramID: due.ProgramID, Now: due.Now})
+		if err != nil {
+			return "", nil, err
+		}
+		if first {
+			targets, err = h.resolve(ctx, due)
+			return "resolve", targets, err
+		}
+	}
+	if targets, err = h.full(ctx, due); err != nil || len(targets) > 0 {
+		return "full", targets, err
+	}
+	targets, err = h.resolve(ctx, due)
+	return "resolve", targets, err
+}
+
 // enqueueDue queues one run over the due hosts of the program holding the
-// oldest due date, full before resolve. One run of each kind is queued or
-// running at a time.
+// oldest due date. One run of each kind is queued or running at a time.
 func (s *Scheduler) enqueueDue(ctx context.Context, hosts dueHosts) error {
 	now := s.now()
 	waiting, err := s.Store.Q.WaitingPrograms(ctx, sqlcgen.WaitingProgramsParams{Kind: hosts.kind, Now: now})
@@ -98,12 +123,7 @@ func (s *Scheduler) enqueueDue(ctx context.Context, hosts dueHosts) error {
 		return err
 	}
 	due := sqlcgen.DueFullParams{ProgramID: programID, Now: now, Lim: int32(s.Batch)} //nolint:gosec // validated by the config
-	stage := "full"
-	targets, err := hosts.full(ctx, due)
-	if err == nil && len(targets) == 0 {
-		stage = "resolve"
-		targets, err = hosts.resolve(ctx, due)
-	}
+	stage, targets, err := hosts.next(ctx, due)
 	if err != nil || len(targets) == 0 {
 		return err
 	}
