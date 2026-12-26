@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -12,6 +13,11 @@ import (
 
 	"github.com/JoshuaMart/recon/internal/store/sqlcgen"
 )
+
+// reportRetries is how many times a job posts its report again. The waits add
+// up to 1 to 2 minutes: Recon restarts in less, and FastRecon's default of 3
+// gives up after 7 seconds. It keeps a tenth of its budget for this.
+const reportRetries = 8
 
 // watchEvery is how often the jobs' states are read.
 const watchEvery = time.Minute
@@ -50,7 +56,8 @@ func (s *Scheduler) JobArgs(r sqlcgen.Run, req Request) []string {
 		"--webhook-header", "Authorization: Bearer "+s.Tokens.Mint(PurposeReport, r.ID, deadline.Add(s.Grace)),
 		// Ingesting a large report takes longer than FastRecon's default 30 s:
 		// a hang-up would roll the write back while retries redo the work.
-		"--webhook-timeout", s.ReportTimeout.String())
+		"--webhook-timeout", s.ReportTimeout.String(),
+		"--webhook-retries", strconv.Itoa(reportRetries))
 }
 
 // redact hides the tokens of an invocation, for the log.

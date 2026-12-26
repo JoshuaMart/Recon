@@ -28,7 +28,7 @@ A **runner** is the place FastRecon runs in.
 | Targets see | your server's address | Scaleway's addresses |
 | Takes | everything | recon and verification |
 | Runs at once | `fastrecon.slots` (1) | `runner.slots` (4) |
-| A restart of Recon | interrupts the run | the job goes on, and its report is still taken |
+| A restart of Recon | interrupts the run | the job goes on, and its report is still taken if Recon is back within a minute |
 
 **CT candidates always run on `serve`**, even with `scaleway`: a job takes tens of seconds to start, for a
 probe of a few seconds whose value is in the minutes.
@@ -110,6 +110,9 @@ scw jobs definition create \
 | `RUNNER_JOB_ID` | the definition's ID |
 | `RUNNER_SECRET_KEY` | the IAM secret key |
 | `RUNNER_CALLBACK_URL` | where a job reaches Recon. Empty: the public URL |
+
+When it starts, Recon calls this address and waits for its own answer before it starts a job, 2 minutes at most. A
+warning in the log says that it did not get one.
 
 The callback must be `https`, as the run's credentials travel with each call. To try it from your machine,
 open a tunnel (`cloudflared tunnel --url http://localhost:8080`) and give its address.

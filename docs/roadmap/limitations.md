@@ -41,6 +41,7 @@ What to know before trusting an answer. These are accepted as they are; what sho
 | A run cannot be cancelled | it ends, or reaches its deadline |
 | A job's report over 64 MB is refused | its scan is lost: split the perimeter |
 | Reports are written one at a time | a very large one delays the others by a few minutes |
+| Recon down for more than a minute loses the reports posted meanwhile | their jobs give up after 1 to 2 minutes, and a recon is not started again |
 | A slow Scaleway API delays the whole queue | its calls are made one after the other, between two starts |
 | A job started just before a crash may be unknown to Recon | it can be neither watched nor stopped. Its report is still taken |
 | Two reports at once can deadlock | same program, shared addresses, or a report and a sync: PostgreSQL drops one. The report of a job is tried again, not that of a run on `serve` |

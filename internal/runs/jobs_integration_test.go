@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -434,4 +435,56 @@ func TestAShutdownStillStopsATimedOutJob(t *testing.T) {
 	if _, _, stopped := w.jobs.seen(); !slices.Equal(stopped, []string{"job-a"}) {
 		t.Fatalf("stopped = %v, want job-a", stopped)
 	}
+}
+
+// A job started before the proxy routes to Recon gets a 404 for its targets,
+// and its run is lost: nothing starts until the address has answered once.
+func TestJobsWaitForTheCallbackToAnswer(t *testing.T) {
+	w := jobSetup(t)
+	routed, calls := atomic.Bool{}, atomic.Int32{}
+	proxy := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if !routed.Load() {
+			http.NotFound(rw, r) // what Traefik answers
+			return
+		}
+		w.srv.Config.Handler.ServeHTTP(rw, r)
+	}))
+	defer proxy.Close()
+	w.f.sched.CallbackURL = proxy.URL + "/"
+	id := w.f.queueRecon(t)
+	for range 3 {
+		w.f.pass(t)
+		w.later(5 * time.Second)
+	}
+	if r := w.f.run(t, id); r.State != "queued" || calls.Load() != 3 {
+		t.Fatalf("run = %s after %d calls, want it queued", r.State, calls.Load())
+	}
+	routed.Store(true)
+	w.f.pass(t)
+	waitExternal(t, w, id.String())
+	// Asked once: a proxy that fails later is the jobs' own retries to handle.
+	routed.Store(false)
+	w.f.pass(t)
+	if calls.Load() != 4 {
+		t.Errorf("%d calls, want none after the first answer", calls.Load())
+	}
+}
+
+// A host that cannot call its own public address must still run its jobs.
+func TestJobsStartWhenTheCallbackNeverAnswers(t *testing.T) {
+	w := jobSetup(t)
+	gone := httptest.NewServer(http.NotFoundHandler())
+	gone.Close()
+	w.f.sched.CallbackURL = gone.URL
+	id := w.f.queueRecon(t)
+	w.f.pass(t)
+	w.later(119 * time.Second)
+	w.f.pass(t)
+	if r := w.f.run(t, id); r.State != "queued" {
+		t.Fatalf("run = %s before the wait is over", r.State)
+	}
+	w.later(time.Second)
+	w.f.pass(t)
+	waitExternal(t, w, id.String())
 }

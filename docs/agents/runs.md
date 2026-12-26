@@ -13,6 +13,7 @@ How `internal/runs` queues FastRecon runs, starts them, and closes them. What it
 | `queue.go` | what puts a run in the queue |
 | `request.go`, `report.go` | what a run asks FastRecon, and what its report closes |
 | `inbox.go` | the reports of jobs, stored then written |
+| `reach.go` | the wait for the callback address before the first job |
 | `closing.go` | every ending without a report, and the message of a recon |
 | `runner.go` | the `Serve` client |
 | `remote.go`, `scaleway.go`, `token.go` | runs as jobs, the platform's API, the tokens |
@@ -118,6 +119,17 @@ archived (`KnownPorts`).
 
 `redact` hides the tokens from the log. Any new argument carrying a secret must go through it.
 
+**No job starts before `CallbackURL` has answered once** (`reachable`). A reverse proxy only routes to Recon after its
+health check, some 10 seconds after a restart, and a job started before gets a 404 for its targets: its run is lost.
+
+- The check calls the route a job calls first, without a token: only Recon refuses that with a `401`.
+- **It gives up after 2 minutes and starts the jobs**: some networks do not let a host call its own public address.
+- Runs stay `queued` meanwhile. Those on `serve` do not wait.
+
+A restart during a job is for FastRecon to outlast: it asks again for the targets, and posts the report again, on a 404
+that is not JSON as on a 5xx. Recon asks it for 8 more posts, over 1 to 2 minutes. **So the job routes answer their own
+404 in JSON**: in another type, it would be retried for nothing.
+
 The job's ID is recorded after the start. If that write fails, the job is stopped and the run failed. If the
 process dies in between, the run has no ID: nothing can watch or stop its job, but its report is still taken
 until the deadline.
@@ -180,7 +192,7 @@ FastRecon retries on a 5xx, a 429 or a transport error, never on another 4xx.
 |---|---|
 | `runs_integration_test.go` | what a recon asks, writes, dates and announces; the helpers of the package's other files |
 | `queue_integration_test.go` | requeue on busy, why a recon is refused, the rules read at the start, a paused program, candidates first, the wait after failures, one ending per run, a shutdown, recovery |
-| `jobs_integration_test.go` | start, slots, a job refused or not recorded, tokens out of the log, the watch, restart, switch back to `serve`, deadline, a shutdown during a start or a stop |
+| `jobs_integration_test.go` | start, the wait for the callback, slots, a job refused or not recorded, tokens out of the log, the watch, restart, switch back to `serve`, deadline, a shutdown during a start or a stop |
 | `reports_integration_test.go` | the job routes: a report stored then written once, copies, what cannot end a run whose report is here, our own error then another attempt, giving up, a shutdown during the writing, a report that cannot be used, the size limit, tokens, runs that are not a job's |
 | `runner_test.go` | the `serve` client: request, busy or failed, a report over the limit |
 | `scaleway_test.go`, `token_test.go` | request shape, states, a refused stop, definition check, arguments and redaction, token binding |

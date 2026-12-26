@@ -67,6 +67,10 @@ type Scheduler struct {
 	wg        sync.WaitGroup
 	lastWatch time.Time
 	inbox     inbox
+
+	// reached is set once CallbackURL has answered, reachSince is the first try.
+	reached    bool
+	reachSince time.Time
 }
 
 // Runners as the run table names them.
@@ -149,8 +153,11 @@ func (s *Scheduler) start(ctx context.Context) error {
 	// start, for a run of seconds whose worth is minutes.
 	local := []string{kindCandidate}
 	if s.Jobs != nil && s.StartJobs {
-		if err := s.claim(ctx, onScaleway, []string{kindRecon, kindVerification}, s.JobSlots, s.startJob); err != nil {
-			return err
+		// Not reachable yet, they stay queued.
+		if s.reachable(ctx) {
+			if err := s.claim(ctx, onScaleway, []string{kindRecon, kindVerification}, s.JobSlots, s.startJob); err != nil {
+				return err
+			}
 		}
 	} else {
 		local = append(local, kindRecon, kindVerification)

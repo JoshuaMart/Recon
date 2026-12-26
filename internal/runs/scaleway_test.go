@@ -138,7 +138,7 @@ func TestJobArgsCarryTokensInHeadersOnly(t *testing.T) {
 
 	recon := s.JobArgs(r, Request{Domain: "example.com", Exclude: []string{"admin.example.com"}, Stages: "full", Ports: "80,443", FirstPorts: "80", Timeout: "30m"})
 	joined := strings.Join(recon, " ")
-	for _, want := range []string{"-d example.com", "--exclude admin.example.com", "--ports 80,443 --first-ports=80 ", "--timeout 30m", "--webhook-url https://recon.test/runs/" + r.ID.String() + "/report", "--webhook-timeout 5m0s"} {
+	for _, want := range []string{"-d example.com", "--exclude admin.example.com", "--ports 80,443 --first-ports=80 ", "--timeout 30m", "--webhook-url https://recon.test/runs/" + r.ID.String() + "/report", "--webhook-timeout 5m0s --webhook-retries 8"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("recon args lack %q: %s", want, joined)
 		}
