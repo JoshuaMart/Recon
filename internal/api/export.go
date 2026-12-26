@@ -106,13 +106,18 @@ func (s *server) searchExport(w http.ResponseWriter, r *http.Request) {
 		s.searchError(w, r, err)
 		return
 	}
+	noTwins, err := omitsTwins(r)
+	if err != nil {
+		s.searchError(w, r, err)
+		return
+	}
 	out, err := newExporter(r.URL.Query().Get("format"), w)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	w.Header().Set("Content-Type", out.contentType)
-	err = search.Export(r.Context(), s.Store.Pool, req, out.light, out.write)
+	err = search.Export(r.Context(), s.Store.Pool, req, search.ExportOptions{Light: out.light, NoTwins: noTwins}, out.write)
 	if cerr := out.close(); err == nil {
 		err = cerr
 	}
@@ -120,4 +125,55 @@ func (s *server) searchExport(w http.ResponseWriter, r *http.Request) {
 		// Headers are sent: the client sees a truncated body, the log says why.
 		s.Log.ErrorContext(r.Context(), "export", "err", err)
 	}
+}
+
+// omitsTwins reads what the export leaves out. An unknown name is refused, or
+// it would leave nothing out in silence.
+func omitsTwins(r *http.Request) (bool, error) {
+	switch r.URL.Query().Get("omit") {
+	case "":
+		return false, nil
+	case "twins":
+		return true, nil
+	}
+	return false, badField("omit is twins or nothing")
+}
+
+// searchExportCount says how many lines an export of URLs has, and how many it
+// would have without leaving anything out.
+func (s *server) searchExportCount(w http.ResponseWriter, r *http.Request) {
+	req := s.searchRequest(r)
+	noTwins, err := omitsTwins(r)
+	if err == nil {
+		err = search.Validate(r.Context(), s.Store.Pool, req)
+	}
+	if err != nil {
+		s.searchError(w, r, err)
+		return
+	}
+	// The exporter itself counts, so that the number is the one of the file.
+	count := func(noTwins bool) (lines, error) {
+		var n lines
+		out := lineExporter(&n, search.Row.URL)
+		err := search.Export(r.Context(), s.Store.Pool, req, search.ExportOptions{Light: out.light, NoTwins: noTwins}, out.write)
+		return n, err
+	}
+	all, err := count(false)
+	kept := all
+	if err == nil && noTwins {
+		kept, err = count(true)
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"urls": kept, "all": all})
+}
+
+// lines counts what is written to it, one line at a time.
+type lines int
+
+func (n *lines) Write(p []byte) (int, error) {
+	*n++
+	return len(p), nil
 }

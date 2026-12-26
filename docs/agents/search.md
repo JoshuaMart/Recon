@@ -28,7 +28,7 @@ flowchart LR
 | `String()` prints what `Parse` reads back with the same meaning | `Quote` in `ast.go` |
 
 `run.go` holds what every read shares (`prepare`, `checked`) and `Search`. Each other read has its file:
-`facets.go`, `export.go`, `matches.go`, `feed.go`. Conditions on values are in `values.go`, versions in `tech.go`.
+`facets.go`, `export.go` with `twins.go`, `matches.go`, `feed.go`. Conditions on values are in `values.go`, versions in `tech.go`.
 
 Use `Quote`, or build a `Term` and print it, to write a query from Go: facets, pivots and the certificate
 notification do. `quote` in `web/src/lib/query.ts` is a copy of the same rule: change both.
@@ -96,6 +96,15 @@ are already seen.
 transaction. Past `MaxMatches` it returns `ErrTooManyMatches` and no list: a truncated one would differ from
 pass to pass, and read as assets entering.
 
+## HTTP duplicates in an export
+
+`withoutTwins` narrows the compiled condition, so `MaxExport` counts the rows kept.
+
+- **A twin is looked for among the rows that match**, never in the whole inventory: a search on port 80 would lose
+  addresses that nothing in the file replaces. For the same reason an `inactive` or `archived` HTTPS replaces nothing.
+- **It is found by its key in `asset`**, which has the unique index. By host and port, the join reads the whole table.
+- `searchExportCount` reads the export twice through the same writer, so its number is the one of the file.
+
 ## Adding a field
 
 1. A column in a migration, its producer's query, then `make sqlc`.
@@ -132,6 +141,7 @@ pass to pass, and read as assets entering.
 | every field and `has:` on its own column, their negations, dates, networks, LIKE's wildcards | `fields_integration_test.go` |
 | the version table row by row, examples against a known inventory, refusals | `language_integration_test.go` |
 | paging, cursors, negated kinds, folding, facets against what their terms select, exports, matches | `views_integration_test.go` |
+| which HTTP address HTTPS replaces, in an export | `twins_integration_test.go` |
 | the feed's paging, run and `change:`, unseen, marking as seen | `feed_integration_test.go` |
 | the routes, export formats, `change:` refused outside the feed | `internal/api` |
 

@@ -29,7 +29,7 @@ func (w *world) export(t *testing.T, req search.Request, light bool) []search.Ro
 	t.Helper()
 	req.Now = now
 	var rows []search.Row
-	if err := search.Export(context.Background(), w.st.Pool, req, light, func(r search.Row) error { rows = append(rows, r); return nil }); err != nil {
+	if err := search.Export(context.Background(), w.st.Pool, req, search.ExportOptions{Light: light}, func(r search.Row) error { rows = append(rows, r); return nil }); err != nil {
 		t.Fatalf("%+v: %v", req, err)
 	}
 	return rows
@@ -208,7 +208,7 @@ func TestAnExportStopsWithItsReader(t *testing.T) {
 	w := setup(t)
 	gone := errors.New("gone")
 	n := 0
-	err := search.Export(context.Background(), w.st.Pool, search.Request{Now: now}, true, func(search.Row) error { n++; return gone })
+	err := search.Export(context.Background(), w.st.Pool, search.Request{Now: now}, search.ExportOptions{Light: true}, func(search.Row) error { n++; return gone })
 	if !errors.Is(err, gone) || n != 1 {
 		t.Errorf("%v after %d rows", err, n)
 	}
