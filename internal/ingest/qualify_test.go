@@ -39,16 +39,19 @@ func TestQualifyTCP(t *testing.T) {
 	for _, tc := range []struct {
 		name           string
 		d              TCPData
+		cut            bool
 		outcome, state string
 	}{
-		{"one port open among refusals", TCPData{Scanned: 32, Open: 1, Refused: 31}, lifecycle.OK, "open"},
-		{"every port refused", TCPData{Scanned: 32, Refused: 32}, lifecycle.Fail, "closed"},
-		{"one timeout among refusals", TCPData{Scanned: 32, Refused: 31, Filtered: 1}, lifecycle.Error, "filtered"},
-		{"one probe without a result among refusals", TCPData{Scanned: 32, Refused: 31, Unknown: 1}, lifecycle.Error, "unknown"},
-		{"every port timed out", TCPData{Scanned: 32, Filtered: 32}, lifecycle.Error, "filtered"},
-		{"nothing was tried", TCPData{}, lifecycle.Error, "unknown"},
+		{"one port open among refusals", TCPData{Scanned: 32, Open: 1, Refused: 31}, false, lifecycle.OK, "open"},
+		{"every port refused", TCPData{Scanned: 32, Refused: 32}, false, lifecycle.Fail, "closed"},
+		{"one timeout among refusals", TCPData{Scanned: 32, Refused: 31, Filtered: 1}, false, lifecycle.Error, "filtered"},
+		{"one probe without a result among refusals", TCPData{Scanned: 32, Refused: 31, Unknown: 1}, false, lifecycle.Error, "unknown"},
+		{"every port timed out", TCPData{Scanned: 32, Filtered: 32}, false, lifecycle.Error, "filtered"},
+		{"nothing was tried", TCPData{}, false, lifecycle.Error, "unknown"},
+		{"refused, in a run cut short", TCPData{Scanned: 1, Refused: 1}, true, lifecycle.Error, "unknown"},
+		{"open, in a run cut short", TCPData{Scanned: 1, Open: 1}, true, lifecycle.OK, "open"},
 	} {
-		if outcome, state := qualifyTCP(tc.d); outcome != tc.outcome || state != tc.state {
+		if outcome, state := qualifyTCP(tc.d, tc.cut); outcome != tc.outcome || state != tc.state {
 			t.Errorf("%s: %s %s, want %s %s", tc.name, outcome, state, tc.outcome, tc.state)
 		}
 	}

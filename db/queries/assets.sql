@@ -71,3 +71,10 @@ UPDATE asset_current SET scope_status = $2 WHERE asset_id = $1;
 -- Which of these host names a program holds.
 -- name: KnownHosts :many
 SELECT key FROM asset WHERE program_id = $1 AND kind = 'fqdn' AND key = ANY(sqlc.arg(names)::text[]);
+
+-- The ports these hosts were ever found open on, but for archived services.
+-- name: KnownPorts :many
+SELECT DISTINCT port FROM asset_current
+WHERE program_id = $1 AND kind = 'service' AND lifecycle <> 'archived' AND port IS NOT NULL
+  AND host = ANY(sqlc.arg(hosts)::text[])
+ORDER BY port;

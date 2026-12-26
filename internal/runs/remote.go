@@ -32,7 +32,7 @@ var ErrBadReport = errors.New("the report is refused")
 func (s *Scheduler) JobArgs(r sqlcgen.Run, req Request) []string {
 	base := strings.TrimRight(s.CallbackURL, "/") + "/runs/" + r.ID.String()
 	deadline := *r.Deadline // set by the claim
-	args := []string{"--stages", req.Stages, "--ports", req.Ports, "--timeout", req.Timeout}
+	args := []string{"--stages", req.Stages, "--ports", req.Ports, "--first-ports=" + req.FirstPorts, "--timeout", req.Timeout}
 	if req.Domain != "" {
 		args = append(args, "-d", req.Domain)
 	} else {

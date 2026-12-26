@@ -99,7 +99,7 @@ func setup(t *testing.T, reports ...[]byte) *fixture {
 		st: st, program: p, wildcard: ws[0].ID, runner: f,
 		sched: &runs.Scheduler{
 			Store: st, Runner: f, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
-			Slots: 1, Timeout: 30 * time.Minute, Ports: []int{80, 443}, Tick: time.Hour, Now: c.now,
+			Slots: 1, Timeout: 30 * time.Minute, Ports: []int{80, 443}, FirstPorts: []int{443}, Tick: time.Hour, Now: c.now,
 		},
 	}
 }
@@ -185,7 +185,7 @@ func TestAReconAsksForItsWildcardWithoutTheExclusions(t *testing.T) {
 	f := setup(t, readFixture(t))
 	f.recon(t)
 	req := f.runner.calls()[0]
-	if req.Domain != "example.com" || len(req.Targets) != 0 || req.Stages != "full" || req.Ports != "80,443" || req.Timeout != "30m0s" {
+	if req.Domain != "example.com" || len(req.Targets) != 0 || req.Stages != "full" || req.Ports != "80,443" || req.FirstPorts != "443" || req.Timeout != "30m0s" {
 		t.Errorf("request = %+v", req)
 	}
 	if strings.Join(req.Exclude, " ") != "*.dev.example.com admin.example.com dev.example.com" {

@@ -138,6 +138,39 @@ func (q *Queries) KnownHosts(ctx context.Context, arg KnownHostsParams) ([]strin
 	return items, nil
 }
 
+const knownPorts = `-- name: KnownPorts :many
+SELECT DISTINCT port FROM asset_current
+WHERE program_id = $1 AND kind = 'service' AND lifecycle <> 'archived' AND port IS NOT NULL
+  AND host = ANY($2::text[])
+ORDER BY port
+`
+
+type KnownPortsParams struct {
+	ProgramID uuid.UUID `json:"program_id"`
+	Hosts     []string  `json:"hosts"`
+}
+
+// The ports these hosts were ever found open on, but for archived services.
+func (q *Queries) KnownPorts(ctx context.Context, arg KnownPortsParams) ([]*int32, error) {
+	rows, err := q.db.Query(ctx, knownPorts, arg.ProgramID, arg.Hosts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []*int32
+	for rows.Next() {
+		var port *int32
+		if err := rows.Scan(&port); err != nil {
+			return nil, err
+		}
+		items = append(items, port)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listProgramAssets = `-- name: ListProgramAssets :many
 SELECT id, kind, key, host, port, scope_status FROM asset WHERE program_id = $1 ORDER BY id
 `

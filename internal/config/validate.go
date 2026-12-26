@@ -64,6 +64,9 @@ func (d Discovery) validate(p *problems) {
 	for _, port := range d.Ports {
 		p.check(port >= 1 && port <= 65535, "discovery.ports holds %d, not a port", port)
 	}
+	for _, port := range d.FirstPorts {
+		p.check(port >= 1 && port <= 65535, "discovery.first_ports holds %d, not a port", port)
+	}
 }
 
 func (f FastRecon) validate(p *problems) {

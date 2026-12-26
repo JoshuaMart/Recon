@@ -169,7 +169,8 @@ func (g *ingester) addresses(ctx context.Context, from string, addrs []string) (
 // sweep writes the tcp layer of a host.
 func (g *ingester) sweep(ctx context.Context, hostID uuid.UUID, h Host) (d TCPData, outcome string, err error) {
 	d = normalizeTCP(h)
-	outcome, state := qualifyTCP(d)
+	cut := g.in.Report.Run.TruncatedByTimeout
+	outcome, state := qualifyTCP(d, cut)
 	last, err := g.w.Q.LastData(ctx, sqlcgen.LastDataParams{AssetID: hostID, Layer: "tcp"})
 	switch {
 	case err == nil:
@@ -177,7 +178,7 @@ func (g *ingester) sweep(ctx context.Context, hostID uuid.UUID, h Host) (d TCPDa
 		if err := json.Unmarshal(last, &old); err != nil {
 			return d, outcome, err
 		}
-		d.carryPorts(old, outcome != lifecycle.Error, d.swept(g.in.Ports))
+		d.carryPorts(old, outcome != lifecycle.Error && !cut, d.swept(g.in.Ports))
 	case !errors.Is(err, pgx.ErrNoRows):
 		return d, outcome, err
 	}

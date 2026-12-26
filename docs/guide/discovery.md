@@ -113,6 +113,22 @@ place if it can carry a finding.
 | Databases and stores | 3306, 5432, 27017, 6379, 9200, 11211, 9042, 2379 |
 | Remote access and proxies | 3389, 5900, 1080, 3128 |
 
+### Ports tried first
+
+A host that drops everything costs 9 seconds a port, and most hosts of a large perimeter do. So a scan starts with a
+few ports, and asks for the others only where one answers.
+
+```mermaid
+flowchart LR
+  F[80, 443, 8080, 8443<br/>+ known ports] -->|open or refused| A[the rest of the list]
+  F -->|silent| S[nothing more:<br/>the host keeps its state]
+```
+
+- `discovery.first_ports` holds the four. `[]` scans the whole list everywhere.
+- **The known ports are those of the hosts being verified**, so a service on 9443 alone is still measured. A recon
+  starts with the four only.
+- **What it misses**: a new host that listens on another port alone, and drops the rest.
+
 ## Manual entry
 
 A program's page takes up to 1000 hosts and URLs at once, and answers for each one: created, already known,

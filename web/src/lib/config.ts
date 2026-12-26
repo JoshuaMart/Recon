@@ -53,6 +53,7 @@ export const groups: Group[] = [
 		rows: [
 			{ key: 'discovery.auto_scan', label: 'Auto-scan default', kind: 'text', hint: 'for programs that set none' },
 			{ key: 'discovery.ports', label: 'Ports', kind: 'ports' },
+			{ key: 'discovery.first_ports', label: 'Ports tried first', kind: 'ports', hint: 'with the known ports of the hosts, the others only where one answers' },
 			{ key: 'fastrecon.url', label: 'FastRecon', kind: 'mono' },
 			{ key: 'fastrecon.api_token', label: 'API token', kind: 'secret' },
 			{ key: 'fastrecon.slots', label: 'Max runs at once', kind: 'text' },

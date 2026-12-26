@@ -51,9 +51,10 @@ func (g *ingester) missing(ctx context.Context, hostID uuid.UUID, tcp TCPData) e
 	}
 	// Refusals are counted per host: only a sweep where every port that is not
 	// open was refused says that a given port was, and only for a port it
-	// tried. A CDN address is swept on 80 and 443 alone.
+	// tried. A CDN address is swept on 80 and 443 alone, and a run cut short
+	// does not say what it left out.
 	outcome, data := lifecycle.Error, map[string]any{"port": "not_seen"}
-	if tcp.Filtered == 0 && tcp.Unknown == 0 && tcp.Refused == tcp.Scanned-tcp.Open {
+	if !g.in.Report.Run.TruncatedByTimeout && tcp.Filtered == 0 && tcp.Unknown == 0 && tcp.Refused == tcp.Scanned-tcp.Open {
 		outcome, data = lifecycle.Fail, map[string]any{"port": "refused"}
 	}
 	swept := tcp.swept(g.in.Ports)

@@ -152,6 +152,10 @@ type Discovery struct {
 	AutoScan string `koanf:"auto_scan"`
 	// Ports is the port list every run scans, recon and verification alike.
 	Ports []int `koanf:"ports"`
+	// FirstPorts are the ones of Ports tried first: the others are scanned
+	// only on an address that answers one. Empty scans them all everywhere,
+	// and one that is not in Ports is not scanned.
+	FirstPorts []int `koanf:"first_ports"`
 }
 
 // defaultPorts are the ports that can carry a finding: web entry points, admin
@@ -188,7 +192,7 @@ func Defaults() Config {
 		ScopesExtractor: ScopesExtractor{
 			Interval: time.Hour, Timeout: time.Minute, MaxRemovedRatio: 0.5,
 		},
-		Discovery: Discovery{AutoScan: "off", Ports: defaultPorts},
+		Discovery: Discovery{AutoScan: "off", Ports: defaultPorts, FirstPorts: []int{80, 443, 8080, 8443}},
 		FastRecon: FastRecon{Timeout: 30 * time.Minute, Slots: 1},
 		Render: Render{
 			// A page and its capture share PageTimeout: at 15s a slow one lost its screenshot.
