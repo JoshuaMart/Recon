@@ -433,19 +433,44 @@ func (q *Queries) PutLayer(ctx context.Context, arg PutLayerParams) error {
 	return err
 }
 
+const resolveFirst = `-- name: ResolveFirst :one
+SELECT COALESCE(
+  (SELECT min(r.next_resolve_at) FROM asset_current r
+   WHERE r.program_id = $1 AND r.kind = 'fqdn' AND NOT r.ct_lane AND r.next_resolve_at <= $2::timestamptz
+     AND (r.next_full_at IS NULL OR r.next_full_at > $2::timestamptz))
+  <
+  (SELECT min(f.next_full_at) FROM asset_current f
+   WHERE f.program_id = $1 AND f.kind = 'fqdn' AND NOT f.ct_lane AND f.next_full_at <= $2::timestamptz),
+  false)::bool
+`
+
+type ResolveFirstParams struct {
+	ProgramID uuid.UUID `json:"program_id"`
+	Now       time.Time `json:"now"`
+}
+
+// Whether the oldest host DueResolve would take has waited longer than the
+// oldest DueFull would.
+func (q *Queries) ResolveFirst(ctx context.Context, arg ResolveFirstParams) (bool, error) {
+	row := q.db.QueryRow(ctx, resolveFirst, arg.ProgramID, arg.Now)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const scheduleFullNow = `-- name: ScheduleFullNow :exec
-UPDATE asset_current SET next_full_at = $3::timestamptz
+UPDATE asset_current SET next_full_at = 'epoch'::timestamptz
 WHERE program_id = $1 AND kind = 'fqdn' AND key = $2 AND scope_status = 'in_scope'
 `
 
 type ScheduleFullNowParams struct {
 	ProgramID uuid.UUID `json:"program_id"`
 	Key       string    `json:"key"`
-	Now       time.Time `json:"now"`
 }
 
+// Typed in by hand: ahead of any backlog, as for probe now.
 func (q *Queries) ScheduleFullNow(ctx context.Context, arg ScheduleFullNowParams) error {
-	_, err := q.db.Exec(ctx, scheduleFullNow, arg.ProgramID, arg.Key, arg.Now)
+	_, err := q.db.Exec(ctx, scheduleFullNow, arg.ProgramID, arg.Key)
 	return err
 }
 

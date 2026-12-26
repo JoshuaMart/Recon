@@ -5,6 +5,8 @@ package runs_test
 import (
 	"context"
 	"errors"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -150,5 +152,73 @@ func TestAReportAfterAPauseSchedulesNothing(t *testing.T) {
 	pass(t, f, c)
 	if res, full := dueOf(t, f, "db.example.com"); res != nil || full != nil {
 		t.Errorf("due dates on a paused program: %v %v", res, full)
+	}
+}
+
+// The stage follows the date that has waited longest. A host due for both waits
+// for its full, which contains the resolve.
+func TestWhatWaitedLongestGoesFirst(t *testing.T) {
+	const db, api = "db.example.com", "api.example.com"
+	never := ""
+	for name, tc := range map[string]struct {
+		dbResolve, dbFull, apiResolve, apiFull string // how long ago, never when empty
+		stage, target                          string
+	}{
+		"an older resolve":               {never, "1h", "2h", never, "resolve", api},
+		"an older full":                  {never, "2h", "1h", never, "full", db},
+		"the same date":                  {never, "1h", "1h", never, "full", db},
+		"resolves alone":                 {never, never, "1h", never, "resolve", api},
+		"a host due for both":            {"3h", "1h", "2h", never, "resolve", api},
+		"a host due for both, and alone": {"3h", "1h", never, never, "full", db},
+		"probe now, behind a backlog":    {never, "epoch", "300h", never, "full", db},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := &world{host: func(n string) ingest.Host { h := live(); h.Host = n; return h }}
+			f, c := verifyFixture(t, w)
+			at := func(ago string) *time.Time {
+				switch ago {
+				case never:
+					return nil
+				case "epoch":
+					return new(time.Unix(0, 0))
+				}
+				d, err := time.ParseDuration(ago)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return new(c.now().Add(-d))
+			}
+			f.exec(t, `UPDATE asset_current SET next_resolve_at = $2, next_full_at = $3 WHERE key = $1`, db, at(tc.dbResolve), at(tc.dbFull))
+			f.exec(t, `UPDATE asset_current SET next_resolve_at = $2, next_full_at = $3 WHERE key = $1`, api, at(tc.apiResolve), at(tc.apiFull))
+			f.pass(t)
+			waitIdle(t, f)
+			reqs := w.requests()
+			if len(reqs) != 1 || reqs[0].Stages != tc.stage || !slices.Equal(reqs[0].Targets, []string{tc.target}) {
+				t.Errorf("asked %+v, want a %s of %s", reqs, tc.stage, tc.target)
+			}
+		})
+	}
+}
+
+// A backlog of candidates must drain: each batch that answers brings fulls due
+// at once, and with the fulls always first one new full held the next batch.
+func TestFullsDoNotHoldABacklogOfResolves(t *testing.T) {
+	w := &world{host: func(n string) ingest.Host { h := live(); h.Host = n; return h }}
+	f, c := verifyFixture(t, w)
+	f.sched.Batch = 1
+	f.sched.Rand = func() float64 { return 0 } // a promoted host is due for full at once
+	names := []string{"api.example.com", "db.example.com", "mx.example.com", "slow.example.com"}
+	f.exec(t, `UPDATE asset_current SET lifecycle = 'candidate', next_full_at = NULL, next_resolve_at = $2 WHERE key = ANY($1)`, names, c.now().Add(-time.Hour))
+	for range 2 * len(names) {
+		c.set(c.now().Add(time.Second))
+		f.pass(t)
+		waitIdle(t, f)
+	}
+	var stages []string
+	for _, r := range w.requests() {
+		stages = append(stages, r.Stages)
+	}
+	if got := strings.Join(stages, " "); got != "resolve resolve resolve resolve full full full full" {
+		t.Errorf("stages = %s, want the backlog first, then every full", got)
 	}
 }

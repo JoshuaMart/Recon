@@ -42,6 +42,18 @@ WHERE program_id = $1 AND kind = 'fqdn' AND NOT ct_lane AND next_resolve_at <= s
 ORDER BY next_resolve_at, asset_id
 LIMIT sqlc.arg(lim);
 
+-- Whether the oldest host DueResolve would take has waited longer than the
+-- oldest DueFull would.
+-- name: ResolveFirst :one
+SELECT COALESCE(
+  (SELECT min(r.next_resolve_at) FROM asset_current r
+   WHERE r.program_id = sqlc.arg(program_id) AND r.kind = 'fqdn' AND NOT r.ct_lane AND r.next_resolve_at <= sqlc.arg(now)::timestamptz
+     AND (r.next_full_at IS NULL OR r.next_full_at > sqlc.arg(now)::timestamptz))
+  <
+  (SELECT min(f.next_full_at) FROM asset_current f
+   WHERE f.program_id = sqlc.arg(program_id) AND f.kind = 'fqdn' AND NOT f.ct_lane AND f.next_full_at <= sqlc.arg(now)::timestamptz),
+  false)::bool;
+
 -- name: EnqueueVerification :one
 INSERT INTO run (program_id, kind, stage, targets, trigger, queued_at)
 VALUES ($1, 'verification', $2, sqlc.arg(targets)::text[], 'schedule', sqlc.arg(now)::timestamptz)
@@ -87,8 +99,9 @@ WHERE ac.program_id = p.id AND p.id = $1 AND p.state = 'active'
             SELECT 1 FROM asset u JOIN asset_current s ON s.asset_id = u.parent_asset_id
             WHERE u.id = ac.asset_id AND s.http_state IS NOT NULL)));
 
+-- Typed in by hand: ahead of any backlog, as for probe now.
 -- name: ScheduleFullNow :exec
-UPDATE asset_current SET next_full_at = sqlc.arg(now)::timestamptz
+UPDATE asset_current SET next_full_at = 'epoch'::timestamptz
 WHERE program_id = $1 AND kind = 'fqdn' AND key = $2 AND scope_status = 'in_scope';
 
 -- name: ArchiveStale :many

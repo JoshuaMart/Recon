@@ -93,8 +93,8 @@ Selection is `enqueueDue` in `internal/runs/queue.go`. A partial unique index al
 or running verification, so the insert is attempted on every pass and usually does nothing. Hosts in the CT
 lane are excluded from it, and have their own queries.
 
-`ProbeHostNow` writes the epoch, so the host is ahead of any backlog. `ScheduleFullNow` (manual entry) does
-not check for `archived`: declaring an archived host again probes it once, and it revives if it answers.
+`ProbeHostNow` and `ScheduleFullNow` (manual entry) write the epoch, so the host is ahead of any backlog: with the
+current time, it would wait behind it. `ScheduleFullNow` does not check for `archived`: declaring an archived host again probes it once, and it revives if it answers.
 
 ## Pitfalls
 
@@ -123,6 +123,6 @@ not check for `archived`: declaring an archived host again probes it once, and i
 | curves, promotion, dormant states, `Retry`, jitter, no date left in the past | `schedule_test.go` |
 | what a recon may move, the end of a candidate's curve, a tier that starts over, who gets dates, `Recheck` | `internal/inventory/settle_integration_test.go` |
 | death by ports and by `nxdomain`, services following and coming back, filtered hosts, wildcard answers, a dead origin, archiving with its change | `internal/runs/verification_lifecycle_integration_test.go` |
-| unreached hosts, a paused program, failed runs that back off, a report after a pause | `internal/runs/verification_schedule_integration_test.go` |
+| unreached hosts, what goes first, a backlog that drains, a paused program, failed runs that back off, a report after a pause | `internal/runs/verification_schedule_integration_test.go` |
 
 Not tested: a render and a report settling one service at once.

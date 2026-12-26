@@ -28,9 +28,12 @@ set, because it sends traffic to every in-scope host. Names from a certificate a
 | `resolve` | 24 h | DNS only, nothing is sent to the target |
 | `full` | 72 h | DNS, port scan, HTTP probe |
 
-A run covers one program and one probe. The program with the oldest due date goes first, `full` before
-`resolve`, and one verification is queued or running at a time. Every delay varies by ±10 %, so a batch
-does not come back all at once.
+A run covers one program and one probe. **What has waited longest goes first**: the program with the oldest due
+date, then its `resolve` or its `full`, whichever is older. One verification is queued or running at a time. Every
+delay varies by ±10 %, so a batch does not come back all at once.
+
+After a large recon, the names to resolve therefore go through first, and the hosts that answer wait for their port
+scan until then.
 
 Only names are probed, and only in scope in an active program. A service is measured by the `full` of its
 host.
@@ -41,7 +44,7 @@ host.
 | a recon that did not | `resolve` after 1 minute |
 | a certificate | `resolve` at once |
 | a scope rule | `resolve` within 15 minutes |
-| you, by hand | `full` at once |
+| you, by hand | `full`, first in line |
 
 **Probe now**, on an asset, puts its host first in line for a `full`. It needs verification on.
 
