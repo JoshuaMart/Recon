@@ -354,6 +354,19 @@ func TestAReconKeepsNoNameThatDoesNotExist(t *testing.T) {
 	}
 }
 
+// The run is still shown as degraded: its live hosts may hide a wildcard.
+func TestUncheckedWildcardZonesDoNotKeepDeadNames(t *testing.T) {
+	f := setup(t, edit(t, readFixture(t), `"degraded": []`, `"degraded": ["wildcard_zones_capped"]`))
+	s := summary(t, f.recon(t))
+	if !s.Degraded || s.Nonexistent != 1 {
+		t.Errorf("degraded = %v, nonexistent = %d, want true and 1", s.Degraded, s.Nonexistent)
+	}
+	var stored int
+	if err := f.st.Pool.QueryRow(context.Background(), `SELECT count(*) FROM asset WHERE key = 'old.example.com'`).Scan(&stored); err != nil || stored != 0 {
+		t.Errorf("a name that does not exist was stored: %d, %v", stored, err)
+	}
+}
+
 func TestDegradedRunCannotConcludeAbsence(t *testing.T) {
 	ctx := context.Background()
 	f := setup(t, edit(t, readFixture(t), `"degraded": []`, `"degraded": ["resolvers_unvalidated"]`))

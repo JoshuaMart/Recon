@@ -79,3 +79,22 @@ func TestDeadOrigin(t *testing.T) {
 		}
 	}
 }
+
+// A large perimeter always leaves zones unchecked for a wildcard: were its
+// nxdomain doubted for that, every dead name of it would be kept.
+func TestOnlySomeDegradedRunsDoubtAnAbsence(t *testing.T) {
+	for _, tc := range []struct {
+		codes []string
+		want  bool
+	}{
+		{nil, false},
+		{[]string{"wildcard_zones_capped"}, false},
+		{[]string{"resolvers_unvalidated"}, true},
+		{[]string{"wildcard_zones_capped", "resolvers_unvalidated"}, true},
+		{[]string{"a_code_from_later"}, true},
+	} {
+		if got := (RunMeta{Degraded: tc.codes}).doubtsAbsence(); got != tc.want {
+			t.Errorf("%v: doubted %v, want %v", tc.codes, got, tc.want)
+		}
+	}
+}

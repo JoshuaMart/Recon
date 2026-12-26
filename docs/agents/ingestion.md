@@ -47,12 +47,15 @@ obtained. Only `fail` can lead to a death.
 
 | Layer | `ok` | `fail` | `error` |
 |---|---|---|---|
-| dns | live, or a name without address | `nxdomain` | the zone's wildcard, a resolver error, `nxdomain` from a degraded run |
+| dns | live, or a name without address | `nxdomain` | the zone's wildcard, a resolver error, a doubtful `nxdomain` |
 | tcp | a port open | every port refused | timeouts, or nothing known |
 | http | an answer | a dead origin page, or a known port refused by a clean sweep | port open without HTTP, port not seen |
 
 - **A recon drops a name that is `fail` and unknown** (`holdDead`, `Nonexistent`): it writes nothing of it. Known, the
-  name is observed as any other. From a degraded run it is `error`, so it is kept.
+  name is observed as any other. A doubtful `nxdomain` is `error`, so its name is kept.
+- **A degraded run does not always doubt its `nxdomain`** (`doubtsAbsence`). `resolvers_unvalidated` does, and so does a
+  code Recon does not know. `wildcard_zones_capped` does not: every large perimeter has it, and an unchecked zone can
+  only make a name that does not exist look live.
 - A host listed as `discovered` without a reason was not reached. Nothing is observed. In a verification its
   date still moves, as for a target missing from the report, or it would be due again at once.
 - "Name without address" is `ok`: a recon makes such a host `active`, not a candidate.

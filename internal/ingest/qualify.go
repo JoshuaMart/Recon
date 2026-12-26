@@ -1,11 +1,27 @@
 package ingest
 
-import "github.com/JoshuaMart/recon/internal/lifecycle"
+import (
+	"slices"
+
+	"github.com/JoshuaMart/recon/internal/lifecycle"
+)
+
+// wildcardZonesCapped is the degraded code of a run that left zones unchecked
+// for a wildcard record.
+const wildcardZonesCapped = "wildcard_zones_capped"
+
+// doubtsAbsence says whether the run's nxdomain prove nothing: a resolver pool
+// that was not validated can hijack them. A zone left unchecked for a wildcard
+// can only pass a name that does not exist for a live one, so it casts no doubt
+// here. A code this version does not know does.
+func (r RunMeta) doubtsAbsence() bool {
+	return slices.ContainsFunc(r.Degraded, func(code string) bool { return code != wildcardZonesCapped })
+}
 
 // qualifyDNS derives a host's dns outcome and current dns_state. observe is
 // false for a host the resolve stage never reached: silence is not a
 // measurement, so it writes nothing.
-func qualifyDNS(h Host, degraded bool) (outcome, state string, observe bool) {
+func qualifyDNS(h Host, doubtful bool) (outcome, state string, observe bool) {
 	switch h.Status {
 	case "live":
 		return lifecycle.OK, "resolving", true
@@ -16,9 +32,7 @@ func qualifyDNS(h Host, degraded bool) (outcome, state string, observe bool) {
 	case "dead":
 		switch h.Reason {
 		case "nxdomain":
-			// A resolver pool that was not validated can hijack nxdomain, so a
-			// degraded run cannot conclude that a name is gone.
-			if degraded {
+			if doubtful {
 				return lifecycle.Error, "nxdomain", true
 			}
 			return lifecycle.Fail, "nxdomain", true
