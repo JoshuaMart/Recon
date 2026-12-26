@@ -44,7 +44,7 @@ func (g *ingester) host(ctx context.Context, h Host) error {
 	}
 	g.seen[name] = true
 
-	outcome, dnsState, observed := qualifyDNS(h, g.sum.Degraded)
+	outcome, dnsState, observed := qualifyDNS(h, g.in.Report.Run.doubtsAbsence())
 	if outcome == lifecycle.Fail && !g.in.verify() && !g.held[name] {
 		// A source remembers it, and DNS says that it does not exist. Kept, it
 		// would be probed for two weeks.
